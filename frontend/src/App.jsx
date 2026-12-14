@@ -1,35 +1,27 @@
-import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ToastProvider } from "./components/ToastProvider";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import MyDocuments from "./pages/MyDocuments";
+import DocumentWorkspace from "./pages/DocumentWorkspace";
+import AiChat from "./pages/AiChat";
 
 function App() {
-  const [backendData, setBackendData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch("http://localhost:8000/health")
-      .then((response) => response.json())
-      .then((data) => {
-        setBackendData(data);
-        setLoading(false);
-      })
-      .catch((error) => {
-        console.error("Backend connection failed:", error);
-        setLoading(false);
-      });
-  }, []);
-
   return (
-    <div>
-      <h1>IntelliDocs</h1>
-      <h2>AI-Powered Document Assistant</h2>
-
-      {loading ? (
-        <p>Connecting to backend...</p>
-      ) : backendData ? (
-        <p>Backend Status: {backendData.status}</p>
-      ) : (
-        <p>Backend connection failed!</p>
-      )}
-    </div>
+    <ToastProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/documents" element={<MyDocuments />} />
+          <Route path="/workspace" element={<DocumentWorkspace />} />
+          <Route path="/workspace/:documentId" element={<DocumentWorkspace />} />
+          <Route path="/chat" element={<AiChat />} />
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ToastProvider>
   );
 }
 
