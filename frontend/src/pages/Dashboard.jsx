@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState ,useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
+import { apiRequest } from "../services/api";
 import { useToast } from "../components/useToast";
 import {
   DASHBOARD_DOCUMENT_IDS,
@@ -17,12 +18,32 @@ const statIcon =
   "inline-flex h-9 w-9 items-center justify-center rounded bg-light-surface-container-low text-light-primary";
 
 export default function Dashboard() {
+  
   const navigate = useNavigate();
   const showToast = useToast();
   const uploadInputRef = useRef(null);
   const [search, setSearch] = useState("");
   const [showEmptyState, setShowEmptyState] = useState(false);
+//1/ Backend Connection Status
+const [backendStatus, setBackendStatus] = useState("Checking...");
+//2. Check backend when Dashboard Loads
+ useEffect(() => {
+    async function checkBackend() {
+      try {
+        const data = await apiRequest("/health");
 
+        if (data.status === "healthy") {
+          setBackendStatus("Connected");
+        } else {
+          setBackendStatus("Unhealthy");
+        }
+      } catch (error) {
+        setBackendStatus("Disconnected");
+      }
+    }
+
+    checkBackend();
+  }, []);
   const recentDocuments = DASHBOARD_DOCUMENT_IDS.map(getDocument).filter(Boolean);
   const query = search.trim().toLowerCase();
   const visibleDocuments = recentDocuments.filter((document) => {
@@ -121,6 +142,9 @@ export default function Dashboard() {
             <p className="text-pretty font-body text-body-md text-light-on-surface-variant">
               Your intelligent workspace for documents and knowledge.
             </p>
+            <p className="text-sm font-medium">
+  Backend Status: {backendStatus}
+</p>
           </div>
           <div className="shrink-0">
             <button
