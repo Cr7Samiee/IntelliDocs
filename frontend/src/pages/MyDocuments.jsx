@@ -1,24 +1,58 @@
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
 import { useToast } from "../components/useToast";
-import { DOCUMENTS, FILE_ICONS } from "../data/documents";
+import { useWorkspace } from "../context/useWorkspace";
+import { FILE_ICONS } from "../data/documents";
 
 const selectClass =
   "rounded border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary";
 
 export default function MyDocuments() {
+  const navigate = useNavigate();
   const showToast = useToast();
+  const {
+    documents,
+    preferences,
+    uploadDocuments,
+    renameDocument,
+    deleteDocument,
+    retryDocument,
+    reindexDocument,
+  } = useWorkspace();
+
   const uploadInputRef = useRef(null);
+  const menuContainerRef = useRef(null);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [view, setView] = useState("grid");
+  const [view, setView] = useState(preferences.defaultDocView ?? "grid");
   const [isDragging, setIsDragging] = useState(false);
+  const [openMenuDocId, setOpenMenuDocId] = useState(null);
+  const [renamingDocId, setRenamingDocId] = useState(null);
+  const [renameValue, setRenameValue] = useState("");
+
+  useEffect(() => {
+    if (!openMenuDocId) return undefined;
+    function handleOutsideClick(event) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target)) {
+        setOpenMenuDocId(null);
+      }
+    }
+    function handleEscape(event) {
+      if (event.key === "Escape") setOpenMenuDocId(null);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openMenuDocId]);
 
   const query = search.trim().toLowerCase();
-  const visibleDocuments = DOCUMENTS.filter((document) => {
+  const visibleDocuments = documents.filter((document) => {
     const matchesQuery =
       !query || `${document.name} ${document.type} ${document.status}`.toLowerCase().includes(query);
     const matchesType = typeFilter === "all" || document.type === typeFilter;
@@ -27,11 +61,10 @@ export default function MyDocuments() {
   });
 
   function handleFiles(fileList) {
-    const files = Array.from(fileList ?? []);
-    if (files.length === 0) return;
-    const label =
-      files.length === 1 ? files[0].name : `${files.length} documents`;
-    showToast(`Selected ${label}. Upload will start when the backend is connected.`);
+    const added = uploadDocuments(fileList);
+    if (added.length === 0) return;
+    const label = added.length === 1 ? added[0].name : `${added.length} documents`;
+    showToast(`Uploading ${label} into workspace...`);
   }
 
   function handleFileSelected(event) {
@@ -43,6 +76,14 @@ export default function MyDocuments() {
     event.preventDefault();
     setIsDragging(false);
     handleFiles(event.dataTransfer.files);
+  }
+
+  function submitRename(event, docId) {
+    event.preventDefault();
+    if (!renameValue.trim()) return;
+    renameDocument(docId, renameValue);
+    setRenamingDocId(null);
+    showToast("Document renamed.");
   }
 
   const gridClass =
@@ -196,16 +237,18 @@ export default function MyDocuments() {
         </section>
 
         {visibleDocuments.length > 0 ? (
-          <section aria-label="Documents" className={gridClass}>
+          <section ref={menuContainerRef} aria-label="Documents" className={gridClass}>
             {visibleDocuments.map((document) => {
               const isFailed = document.status === "Failed";
+              const isMenuOpen = openMenuDocId === document.id;
+              const isRenaming = renamingDocId === document.id;
               return (
                 <article
                   key={document.id}
-                  className="flex h-full flex-col justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm"
+                  className="relative flex h-full flex-col justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-gutter-sm">
-                    <div className="flex min-w-0 items-start gap-gutter-sm">
+                    <div className="flex min-w-0 flex-1 items-start gap-gutter-sm">
                       <span
                         className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded ${
                           isFailed
@@ -217,21 +260,57 @@ export default function MyDocuments() {
                           className="material-symbols-outlined text-title-lg"
                           aria-hidden="true"
                         >
-                          {isFailed ? "error" : FILE_ICONS[document.type]}
+                          {isFailed ? "error" : FILE_ICONS[document.type] ?? "description"}
                         </span>
                       </span>
-                      <div className="min-w-0">
-                        <h2 className="truncate font-title text-title-sm text-light-on-surface">
-                          {document.name}
-                        </h2>
+                      <div className="min-w-0 flex-1">
+                        {isRenaming ? (
+                          <form
+                            onSubmit={(e) => submitRename(e, document.id)}
+                            className="flex items-center gap-gutter-xs"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              className="w-full rounded border border-light-primary bg-light-surface-container-low px-gutter-sm py-0.5 font-title text-title-sm text-light-on-surface focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Save name"
+                              className="rounded bg-light-primary px-gutter-sm py-0.5 font-label text-label-sm text-light-on-primary"
+                            >
+                              Save
+                            </button>
+                          </form>
+                        ) : document.status === "Completed" ? (
+                          <Link
+                            to={`/workspace/${document.id}`}
+                            className="block truncate font-title text-title-sm text-light-on-surface hover:text-light-primary"
+                          >
+                            {document.name}
+                          </Link>
+                        ) : (
+                          <h2 className="truncate font-title text-title-sm text-light-on-surface">
+                            {document.name}
+                          </h2>
+                        )}
                         <p className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
                           {document.size} · {document.date}
                         </p>
                       </div>
                     </div>
+
                     <button
                       type="button"
-                      onClick={() => showToast("Options: Rename, Re-index, Delete")}
+                      aria-expanded={isMenuOpen}
+                      aria-haspopup="menu"
+                      onClick={() =>
+                        setOpenMenuDocId((prev) =>
+                          prev === document.id ? null : document.id,
+                        )
+                      }
                       aria-label={`More options for ${document.name}`}
                       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
                     >
@@ -242,6 +321,87 @@ export default function MyDocuments() {
                         more_horiz
                       </span>
                     </button>
+
+                    {isMenuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute right-gutter-lg top-14 z-20 flex w-48 flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs shadow-lg"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            navigate(`/workspace/${document.id}`);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            open_in_new
+                          </span>
+                          Open in Workspace
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            setRenamingDocId(document.id);
+                            setRenameValue(document.name);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            edit
+                          </span>
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            reindexDocument(document.id);
+                            showToast(`Re-indexing ${document.name}...`);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            refresh
+                          </span>
+                          Re-index
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            navigate(`/summaries?doc=${document.id}`);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            summarize
+                          </span>
+                          Summarize
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            deleteDocument(document.id);
+                            showToast(`Deleted ${document.name}.`);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-error hover:bg-light-error-container/40"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            delete
+                          </span>
+                          Delete
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {document.status === "Completed" && (
@@ -275,7 +435,7 @@ export default function MyDocuments() {
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container">
                         <div
-                          className="h-full rounded-full bg-light-primary"
+                          className="h-full rounded-full bg-light-primary transition-all duration-300"
                           style={{ width: `${document.progress}%` }}
                         />
                       </div>
@@ -287,7 +447,10 @@ export default function MyDocuments() {
                       <StatusBadge variant="error" label="Failed" />
                       <button
                         type="button"
-                        onClick={() => showToast("Retrying OCR & indexing...")}
+                        onClick={() => {
+                          retryDocument(document.id);
+                          showToast(`Retrying OCR & indexing for ${document.name}...`);
+                        }}
                         className="inline-flex items-center gap-gutter-xs rounded bg-light-surface-container-low px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-variant"
                       >
                         <span className="font-label text-label-md">Retry</span>

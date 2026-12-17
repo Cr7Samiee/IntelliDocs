@@ -1,85 +1,60 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import { useToast } from "../components/useToast";
-
-const CHATS = [
-  {
-    id: "rag-chunking",
-    title: "RAG Chunking & Embeddings",
-    meta: "Enterprise_RAG_Architecture_v2.pdf · Today",
-  },
-  {
-    id: "q4-pain-points",
-    title: "Q4 Customer Pain Points",
-    meta: "Q4_Customer_Research_Synthesis.docx · Dec 11",
-  },
-  {
-    id: "clinical-methodology",
-    title: "Clinical Trial Methodology",
-    meta: "Clinical_Trial_Summary_Notes.txt · Dec 08",
-  },
-  {
-    id: "onboarding-checklist",
-    title: "Engineering Onboarding Checklist",
-    meta: "Onboarding_Knowledge_Base.md · Dec 05",
-  },
-];
-
-const INITIAL_MESSAGES = [
-  {
-    id: "user-1",
-    role: "user",
-    text: "Explain the main concepts in Section 2 and how pgvector is used.",
-  },
-  {
-    id: "assistant-1",
-    role: "assistant",
-    text: "Section 2 outlines a two-stage RAG pipeline: first, documents are split into semantic chunks with a 15% overlap and embedded into dense vectors stored in Supabase PostgreSQL via pgvector. Second, supervised fine-tuning on query-passage pairs aligns the bi-encoder in cosine space, raising Recall@5 to 92.6%.",
-    sources: [
-      {
-        icon: "menu_book",
-        label: "Source: Page 4, Section 2.1",
-        to: "/workspace/enterprise-rag-architecture",
-      },
-      {
-        icon: "table_chart",
-        label: "Source: Page 4, Table 2.1",
-        to: "/workspace/enterprise-rag-architecture",
-      },
-    ],
-  },
-];
+import { useWorkspace } from "../context/useWorkspace";
 
 const suggestionClass =
   "rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-gutter-sm py-gutter-xs text-light-on-surface-variant transition-colors duration-state-change hover:text-light-primary";
 
 export default function AiChat() {
   const showToast = useToast();
+  const [searchParams] = useSearchParams();
+  const { chats, setChats, documents, preferences } = useWorkspace();
+
+  const indexedDocs = documents.filter((doc) => doc.status === "Completed");
+  const requestedDocId = searchParams.get("doc");
+  const initialDocContext =
+    indexedDocs.find((doc) => doc.id === requestedDocId)?.id ??
+    indexedDocs[0]?.id ??
+    "all";
+
   const inputRef = useRef(null);
   const [search, setSearch] = useState("");
-  const [selectedChatId, setSelectedChatId] = useState(CHATS[0].id);
-  const [documentContext, setDocumentContext] = useState("rag");
+  const [selectedChatId, setSelectedChatId] = useState(
+    requestedDocId ? null : (chats[0]?.id ?? null),
+  );
+  const [documentContext, setDocumentContext] = useState(initialDocContext);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState(INITIAL_MESSAGES);
 
-  const selectedChat = CHATS.find((chat) => chat.id === selectedChatId);
+  const selectedChat = chats.find((chat) => chat.id === selectedChatId) ?? null;
+  const messages = selectedChat?.messages ?? [];
+
   const query = search.trim().toLowerCase();
-  const visibleChats = CHATS.filter((chat) =>
+  const visibleChats = chats.filter((chat) =>
     `${chat.title} ${chat.meta}`.toLowerCase().includes(query),
   );
 
   function startNewConversation() {
     setSelectedChatId(null);
-    setMessages([]);
     setInput("");
     showToast("Started a new AI conversation.");
   }
 
   function loadConversation(chat) {
     setSelectedChatId(chat.id);
-    setMessages(INITIAL_MESSAGES);
-    showToast(`Loaded conversation: ${chat.title}`);
+    if (chat.documentId) {
+      setDocumentContext(chat.documentId);
+    }
+  }
+
+  function deleteConversation(event, chatId) {
+    event.stopPropagation();
+    setChats((prev) => prev.filter((item) => item.id !== chatId));
+    if (selectedChatId === chatId) {
+      setSelectedChatId(null);
+    }
+    showToast("Conversation deleted.");
   }
 
   function fillChat(text) {
@@ -87,22 +62,70 @@ export default function AiChat() {
     inputRef.current?.focus();
   }
 
+  async function copyMessage(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("Response copied to clipboard.");
+    } catch {
+      showToast("Clipboard unavailable in this browser context.");
+    }
+  }
+
   function sendChat(event) {
     event.preventDefault();
     const trimmed = input.trim();
     if (!trimmed) return;
 
-    setMessages((current) => [
-      ...current,
+    const targetDoc = indexedDocs.find((doc) => doc.id === documentContext);
+    const contextLabel =
+      documentContext === "all"
+        ? `all ${indexedDocs.length} indexed documents`
+        : (targetDoc?.name ?? "selected document");
+
+    const assistantReply =
+      preferences.ai.responseStyle === "concise"
+        ? `Grounded summary from ${contextLabel} (top-${preferences.ai.topK} chunks): ${trimmed} maps directly to the indexed methodology and benchmark sections.`
+        : `Searching top-${preferences.ai.topK} semantic chunks across ${contextLabel}. Based on the indexed sections, "${trimmed}" connects directly to the retrieval pipeline, chunk overlap parameters, and verified source passages.`;
+
+    const newMessages = [
       { id: `user-${Date.now()}`, role: "user", text: trimmed },
       {
-        id: `assistant-${Date.now()}`,
+        id: `assistant-${Date.now() + 1}`,
         role: "assistant",
-        text: "I'm searching the indexed chunks for the most relevant passages. Once the FastAPI RAG endpoint is connected, the grounded answer and its source citations will appear here.",
-        sources: [],
+        text: assistantReply,
+        sources: targetDoc
+          ? [
+              {
+                icon: "menu_book",
+                label: `Source: ${targetDoc.name}`,
+                to: `/workspace/${targetDoc.id}`,
+              },
+            ]
+          : [],
       },
-    ]);
-    showToast(`Querying RAG index for: "${trimmed}"`);
+    ];
+
+    if (selectedChat) {
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === selectedChat.id
+            ? { ...chat, messages: [...chat.messages, ...newMessages] }
+            : chat,
+        ),
+      );
+    } else {
+      const newChatId = `chat-${Date.now()}`;
+      const newChat = {
+        id: newChatId,
+        title: trimmed.length > 36 ? `${trimmed.slice(0, 36)}...` : trimmed,
+        documentId: documentContext,
+        meta: `${targetDoc?.name ?? "All Documents"} · Just now`,
+        messages: newMessages,
+      };
+      setChats((prev) => [newChat, ...prev]);
+      setSelectedChatId(newChatId);
+    }
+
     setInput("");
   }
 
@@ -137,33 +160,47 @@ export default function AiChat() {
             {visibleChats.map((chat) => {
               const isActive = chat.id === selectedChatId;
               return (
-                <button
+                <div
                   key={chat.id}
-                  type="button"
-                  onClick={() => loadConversation(chat)}
-                  className={`flex w-full flex-col gap-gutter-xs rounded p-gutter-sm text-left transition-colors duration-state-change ${
+                  className={`group flex items-center justify-between gap-gutter-xs rounded p-gutter-sm transition-colors duration-state-change ${
                     isActive
                       ? "border border-light-primary/30 bg-light-surface-container-low"
                       : "hover:bg-light-surface-container-low/60"
                   }`}
                 >
-                  <span
-                    className={`truncate font-title text-title-sm ${
-                      isActive ? "text-light-primary" : "text-light-on-surface"
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => loadConversation(chat)}
+                    className="flex min-w-0 flex-1 flex-col gap-gutter-xs text-left"
                   >
-                    {chat.title}
-                  </span>
-                  <span className="truncate font-body text-body-sm text-light-on-surface-variant">
-                    {chat.meta}
-                  </span>
-                </button>
+                    <span
+                      className={`truncate font-title text-title-sm ${
+                        isActive ? "text-light-primary" : "text-light-on-surface"
+                      }`}
+                    >
+                      {chat.title}
+                    </span>
+                    <span className="truncate font-body text-body-sm text-light-on-surface-variant">
+                      {chat.meta}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => deleteConversation(event, chat.id)}
+                    aria-label={`Delete conversation ${chat.title}`}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-light-on-surface-variant opacity-0 transition-opacity hover:bg-light-error-container/50 hover:text-light-error group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      delete
+                    </span>
+                  </button>
+                </div>
               );
             })}
 
             {visibleChats.length === 0 && (
               <p className="px-gutter-sm py-gutter-md font-body text-body-sm text-light-on-surface-variant">
-                No conversations match “{search}”.
+                {search ? `No conversations match “${search}”.` : "No conversations yet."}
               </p>
             )}
           </div>
@@ -199,10 +236,12 @@ export default function AiChat() {
                 onChange={(event) => setDocumentContext(event.target.value)}
                 className="rounded border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-md py-gutter-xs text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
               >
-                <option value="rag">Enterprise_RAG_Architecture_v2.pdf</option>
-                <option value="all">All Indexed Documents (142)</option>
-                <option value="q4">Q4_Customer_Research_Synthesis.docx</option>
-                <option value="clinical">Clinical_Trial_Summary_Notes.txt</option>
+                <option value="all">All Indexed Documents ({indexedDocs.length})</option>
+                {indexedDocs.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -245,25 +284,40 @@ export default function AiChat() {
                       <p className="text-pretty font-body text-body-md text-light-on-surface">
                         {message.text}
                       </p>
-                      {message.sources?.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-gutter-xs">
-                          {message.sources.map((source) => (
-                            <Link
-                              key={source.label}
-                              to={source.to}
-                              className="inline-flex items-center gap-gutter-xs rounded border border-light-primary/40 bg-light-surface-container-lowest px-gutter-sm py-gutter-xs text-light-primary transition-colors duration-state-change hover:bg-light-primary hover:text-light-on-primary"
-                            >
-                              <span
-                                className="material-symbols-outlined text-title-md"
-                                aria-hidden="true"
+                      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                        {preferences.ai.showCitations && message.sources?.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-gutter-xs">
+                            {message.sources.map((source) => (
+                              <Link
+                                key={source.label}
+                                to={source.to}
+                                className="inline-flex items-center gap-gutter-xs rounded border border-light-primary/40 bg-light-surface-container-lowest px-gutter-sm py-gutter-xs text-light-primary transition-colors duration-state-change hover:bg-light-primary hover:text-light-on-primary"
                               >
-                                {source.icon}
-                              </span>
-                              <span className="font-label text-label-md">{source.label}</span>
-                            </Link>
-                          ))}
-                        </div>
-                      )}
+                                <span
+                                  className="material-symbols-outlined text-title-md"
+                                  aria-hidden="true"
+                                >
+                                  {source.icon}
+                                </span>
+                                <span className="font-label text-label-md">{source.label}</span>
+                              </Link>
+                            ))}
+                          </div>
+                        ) : (
+                          <span />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => copyMessage(message.text)}
+                          aria-label="Copy response"
+                          className="inline-flex items-center gap-1 rounded px-gutter-xs py-0.5 font-label text-label-sm text-light-on-surface-variant hover:bg-light-surface-container-lowest hover:text-light-on-surface"
+                        >
+                          <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                            content_copy
+                          </span>
+                          Copy
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ),
