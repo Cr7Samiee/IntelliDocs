@@ -1,4 +1,6 @@
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth, useUser } from "@clerk/react";
 import { DOCUMENTS } from "../data/documents";
 import { USER } from "../data/user";
 import { WorkspaceContext } from "./workspaceContext";
@@ -38,7 +40,8 @@ const INITIAL_NOTIFICATIONS = [
   {
     id: "notif-1",
     title: "Document indexed successfully",
-    description: "Enterprise_RAG_Architecture_v2.pdf is ready for Q&A and summarization.",
+    description:
+      "Enterprise_RAG_Architecture_v2.pdf is ready for Q&A and summarization.",
     time: "12m ago",
     read: false,
     link: "/workspace/enterprise-rag-architecture",
@@ -47,7 +50,8 @@ const INITIAL_NOTIFICATIONS = [
   {
     id: "notif-2",
     title: "OCR failed on legacy archive",
-    description: "Scanned_Legacy_Archive_1998.pdf needs a retry from My Documents.",
+    description:
+      "Scanned_Legacy_Archive_1998.pdf needs a retry from My Documents.",
     time: "2h ago",
     read: false,
     link: "/documents",
@@ -56,7 +60,8 @@ const INITIAL_NOTIFICATIONS = [
   {
     id: "notif-3",
     title: "Embedding pipeline at 68%",
-    description: "API_Security_Compliance_2026.pdf is currently being chunked.",
+    description:
+      "API_Security_Compliance_2026.pdf is currently being chunked.",
     time: "3h ago",
     read: false,
     link: "/documents",
@@ -185,28 +190,32 @@ function readStorage(key, fallback) {
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "240 KB";
+
   if (bytes < 1024 * 1024) {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
+
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function getFileType(fileName) {
   const ext = fileName.split(".").pop()?.toUpperCase();
+
   if (ext === "PDF" || ext === "DOCX" || ext === "TXT" || ext === "MD") {
     return ext;
   }
+
   return "PDF";
 }
 
 export function WorkspaceProvider({ children }) {
-  const [user, setUser] = useState(() => ({
-    ...DEFAULT_USER,
-    ...readStorage(STORAGE_KEYS.user, {}),
-  }));
+  const [user, setUser] = useState(() =>
+    readStorage(STORAGE_KEYS.user, DEFAULT_USER),
+  );
 
   const [preferences, setPreferences] = useState(() => {
     const saved = readStorage(STORAGE_KEYS.preferences, {});
+
     return {
       ...DEFAULT_PREFERENCES,
       ...saved,
@@ -221,62 +230,132 @@ export function WorkspaceProvider({ children }) {
   const [documents, setDocuments] = useState(() =>
     readStorage(STORAGE_KEYS.documents, DOCUMENTS),
   );
+
   const [notifications, setNotifications] = useState(() =>
     readStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
   );
+
   const [chats, setChats] = useState(() =>
     readStorage(STORAGE_KEYS.chats, INITIAL_CHATS),
   );
 
   const timersRef = useRef([]);
 
+  const { isSignedIn, isLoaded, signOut: clerkSignOut } = useAuth();
+  const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
+
+  // Tracks whether the current Clerk profile has synchronized.
+  const [profileSyncedFor, setProfileSyncedFor] = useState(null);
+
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", preferences.theme === "dark");
+    document.documentElement.classList.toggle(
+      "dark",
+      preferences.theme === "dark",
+    );
   }, [preferences.theme]);
 
+  // Synchronize the authenticated Clerk profile with workspace user data.
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [user]);
+    if (!isLoaded || !isUserLoaded) return;
 
+    if (!isSignedIn || !clerkUser) {
+      setUser({});
+
+      try {
+        window.localStorage.removeItem(STORAGE_KEYS.user);
+      } catch {
+        // Ignore storage errors.
+      }
+
+      setProfileSyncedFor("signed-out");
+      return;
+    }
+
+    const primaryEmail =
+      clerkUser.primaryEmailAddress?.emailAddress ??
+      clerkUser.emailAddresses?.[0]?.emailAddress ??
+      "";
+
+    const fullName =
+      clerkUser.fullName ||
+      [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
+      primaryEmail.split("@")[0] ||
+      "User";
+
+    const nextUser = {
+      id: clerkUser.id,
+      name: fullName,
+      email: primaryEmail,
+      avatar: clerkUser.imageUrl || "",
+    };
+
+    setUser(nextUser);
+
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.user,
+        JSON.stringify(nextUser),
+      );
+    } catch {
+      // Ignore storage errors.
+    }
+
+    setProfileSyncedFor(clerkUser.id);
+  }, [isLoaded, isUserLoaded, isSignedIn, clerkUser]);
+
+  // Persist preferences.
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(preferences));
+      window.localStorage.setItem(
+        STORAGE_KEYS.preferences,
+        JSON.stringify(preferences),
+      );
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors.
     }
   }, [preferences]);
 
+  // Persist documents.
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.documents, JSON.stringify(documents));
+      window.localStorage.setItem(
+        STORAGE_KEYS.documents,
+        JSON.stringify(documents),
+      );
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors.
     }
   }, [documents]);
 
+  // Persist notifications.
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications));
+      window.localStorage.setItem(
+        STORAGE_KEYS.notifications,
+        JSON.stringify(notifications),
+      );
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors.
     }
   }, [notifications]);
 
+  // Persist chats.
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
+      window.localStorage.setItem(
+        STORAGE_KEYS.chats,
+        JSON.stringify(chats),
+      );
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors.
     }
   }, [chats]);
 
   useEffect(
     () => () => {
-      timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      timersRef.current.forEach((timerId) =>
+        window.clearTimeout(timerId),
+      );
     },
     [],
   );
@@ -309,13 +388,30 @@ export function WorkspaceProvider({ children }) {
     }));
   }, []);
 
+  const signOut = useCallback(async () => {
+    try {
+      await clerkSignOut();
+    } finally {
+      setUser({});
+      setProfileSyncedFor(null);
+
+      try {
+        window.localStorage.removeItem(STORAGE_KEYS.user);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  }, [clerkSignOut]);
+
   const simulateProcessing = useCallback(
     (docId, docName, startStatus = "Processing") => {
       if (startStatus === "Uploading") {
         scheduleTimer(() => {
           setDocuments((prev) =>
             prev.map((doc) =>
-              doc.id === docId ? { ...doc, status: "Processing", progress: 45 } : doc,
+              doc.id === docId
+                ? { ...doc, status: "Processing", progress: 45 }
+                : doc,
             ),
           );
         }, 900);
@@ -324,7 +420,9 @@ export function WorkspaceProvider({ children }) {
       scheduleTimer(() => {
         setDocuments((prev) =>
           prev.map((doc) =>
-            doc.id === docId ? { ...doc, status: "Processing", progress: 85 } : doc,
+            doc.id === docId
+              ? { ...doc, status: "Processing", progress: 85 }
+              : doc,
           ),
         );
       }, 1700);
@@ -333,10 +431,16 @@ export function WorkspaceProvider({ children }) {
         setDocuments((prev) =>
           prev.map((doc) =>
             doc.id === docId
-              ? { ...doc, status: "Completed", progress: null, date: "Just now" }
+              ? {
+                  ...doc,
+                  status: "Completed",
+                  progress: null,
+                  date: "Just now",
+                }
               : doc,
           ),
         );
+
         setNotifications((prev) => [
           {
             id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -364,6 +468,7 @@ export function WorkspaceProvider({ children }) {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)/g, "");
+
         return {
           id: `${slug || "document"}-${Date.now()}-${idx}`,
           name: file.name,
@@ -376,7 +481,11 @@ export function WorkspaceProvider({ children }) {
       });
 
       setDocuments((prev) => [...created, ...prev]);
-      created.forEach((doc) => simulateProcessing(doc.id, doc.name, "Uploading"));
+
+      created.forEach((doc) =>
+        simulateProcessing(doc.id, doc.name, "Uploading"),
+      );
+
       return created;
     },
     [simulateProcessing],
@@ -385,8 +494,11 @@ export function WorkspaceProvider({ children }) {
   const renameDocument = useCallback((id, nextName) => {
     const trimmed = nextName.trim();
     if (!trimmed) return;
+
     setDocuments((prev) =>
-      prev.map((doc) => (doc.id === id ? { ...doc, name: trimmed } : doc)),
+      prev.map((doc) =>
+        doc.id === id ? { ...doc, name: trimmed } : doc,
+      ),
     );
   }, []);
 
@@ -398,11 +510,15 @@ export function WorkspaceProvider({ children }) {
     (id) => {
       const target = documents.find((doc) => doc.id === id);
       if (!target) return;
+
       setDocuments((prev) =>
         prev.map((doc) =>
-          doc.id === id ? { ...doc, status: "Processing", progress: 20 } : doc,
+          doc.id === id
+            ? { ...doc, status: "Processing", progress: 20 }
+            : doc,
         ),
       );
+
       simulateProcessing(id, target.name, "Processing");
     },
     [documents, simulateProcessing],
@@ -412,11 +528,15 @@ export function WorkspaceProvider({ children }) {
     (id) => {
       const target = documents.find((doc) => doc.id === id);
       if (!target) return;
+
       setDocuments((prev) =>
         prev.map((doc) =>
-          doc.id === id ? { ...doc, status: "Processing", progress: 30 } : doc,
+          doc.id === id
+            ? { ...doc, status: "Processing", progress: 30 }
+            : doc,
         ),
       );
+
       simulateProcessing(id, target.name, "Processing");
     },
     [documents, simulateProcessing],
@@ -424,12 +544,16 @@ export function WorkspaceProvider({ children }) {
 
   const markNotificationRead = useCallback((id) => {
     setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, read: true } : item)),
+      prev.map((item) =>
+        item.id === id ? { ...item, read: true } : item,
+      ),
     );
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    setNotifications((prev) =>
+      prev.map((item) => ({ ...item, read: true })),
+    );
   }, []);
 
   const clearNotifications = useCallback(() => {
@@ -442,11 +566,12 @@ export function WorkspaceProvider({ children }) {
     setDocuments(DOCUMENTS);
     setNotifications(INITIAL_NOTIFICATIONS);
     setChats(INITIAL_CHATS);
+
     Object.values(STORAGE_KEYS).forEach((key) => {
       try {
         window.localStorage.removeItem(key);
       } catch {
-        // Ignore storage errors
+        // Ignore storage errors.
       }
     });
   }, []);
@@ -463,6 +588,7 @@ export function WorkspaceProvider({ children }) {
       preferences,
       updatePreferences,
       toggleTheme,
+      signOut,
       documents,
       uploadDocuments,
       renameDocument,
@@ -484,6 +610,7 @@ export function WorkspaceProvider({ children }) {
       preferences,
       updatePreferences,
       toggleTheme,
+      signOut,
       documents,
       uploadDocuments,
       renameDocument,
@@ -500,7 +627,31 @@ export function WorkspaceProvider({ children }) {
     ],
   );
 
+  // Wait for Clerk and the matching workspace profile before rendering.
+  const isWorkspaceReady =
+    isLoaded &&
+    isUserLoaded &&
+    (isSignedIn
+      ? Boolean(clerkUser && profileSyncedFor === clerkUser.id)
+      : profileSyncedFor === "signed-out");
+
+  if (!isWorkspaceReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-light-surface">
+        <div className="flex flex-col items-center gap-4">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-light-outline-variant border-t-light-primary" />
+
+          <p className="font-body text-sm text-light-on-surface-variant">
+            Preparing your workspace...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+    <WorkspaceContext.Provider value={value}>
+      {children}
+    </WorkspaceContext.Provider>
   );
 }

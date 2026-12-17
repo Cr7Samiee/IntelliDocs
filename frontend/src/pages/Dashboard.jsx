@@ -1,5 +1,7 @@
+
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useUser } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
 import { useToast } from "../components/useToast";
@@ -13,6 +15,7 @@ import { apiRequest } from "../services/api";
 
 const statCard =
   "flex h-full flex-col justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm";
+
 const statIcon =
   "inline-flex h-9 w-9 items-center justify-center rounded bg-light-surface-container-low text-light-primary";
 
@@ -20,8 +23,22 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const showToast = useToast();
   const { documents, uploadDocuments, deleteDocument } = useWorkspace();
+
+  // Clerk user information
+  const { isLoaded, user } = useUser();
+
+  const userName =
+    user?.firstName ||
+    user?.fullName ||
+    user?.username ||
+    "there";
+
+  const userEmail =
+    user?.primaryEmailAddress?.emailAddress || "";
+
   const uploadInputRef = useRef(null);
   const menuContainerRef = useRef(null);
+
   const [search, setSearch] = useState("");
   const [showEmptyState, setShowEmptyState] = useState(false);
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
@@ -31,6 +48,7 @@ export default function Dashboard() {
     async function checkBackend() {
       try {
         const data = await apiRequest("/health");
+
         if (data.status === "healthy") {
           setBackendStatus("Connected");
         } else {
@@ -46,16 +64,25 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!openMenuDocId) return undefined;
+
     function handleOutsideClick(event) {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target)) {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target)
+      ) {
         setOpenMenuDocId(null);
       }
     }
+
     function handleEscape(event) {
-      if (event.key === "Escape") setOpenMenuDocId(null);
+      if (event.key === "Escape") {
+        setOpenMenuDocId(null);
+      }
     }
+
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
+
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
@@ -64,9 +91,16 @@ export default function Dashboard() {
 
   const recentDocuments = documents.slice(0, 5);
   const query = search.trim().toLowerCase();
+
   const visibleDocuments = recentDocuments.filter((document) => {
     if (!query) return true;
-    return [document.name, document.type, formatStatus(document.status), document.date]
+
+    return [
+      document.name,
+      document.type,
+      formatStatus(document.status),
+      document.date,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query);
@@ -78,10 +112,16 @@ export default function Dashboard() {
 
   function handleFileSelected(event) {
     const added = uploadDocuments(event.target.files);
+
     if (added.length > 0) {
-      const label = added.length === 1 ? added[0].name : `${added.length} documents`;
+      const label =
+        added.length === 1
+          ? added[0].name
+          : `${added.length} documents`;
+
       showToast(`Uploaded ${label}. Indexing in progress...`);
     }
+
     event.target.value = "";
   }
 
@@ -165,24 +205,42 @@ export default function Dashboard() {
                 id="welcome-heading"
                 className="text-balance font-headline text-headline-lg text-light-on-surface"
               >
-                Welcome back!
+                Welcome back, {isLoaded ? userName : "there"}!
               </h1>
-              <StatusBadge variant={backendVariant} label={`Backend: ${backendStatus}`} />
+
+              <StatusBadge
+                variant={backendVariant}
+                label={`Backend: ${backendStatus}`}
+              />
             </div>
+
             <p className="text-pretty font-body text-body-md text-light-on-surface-variant">
               Your intelligent workspace for documents and knowledge.
             </p>
+
+            {isLoaded && userEmail && (
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Signed in as: {userEmail}
+              </p>
+            )}
           </div>
+
           <div className="shrink-0">
             <button
               type="button"
               onClick={openUploadPicker}
               className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
             >
-              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-title-lg"
+                aria-hidden="true"
+              >
                 upload_file
               </span>
-              <span className="font-label text-label-lg">Upload Document</span>
+
+              <span className="font-label text-label-lg">
+                Upload Document
+              </span>
             </button>
           </div>
         </section>
@@ -196,16 +254,22 @@ export default function Dashboard() {
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
                 Total Documents
               </h2>
+
               <span className={statIcon}>
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-title-lg"
+                  aria-hidden="true"
+                >
                   description
                 </span>
               </span>
             </header>
+
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
                 {documents.length}
               </p>
+
               <span className="font-label text-label-md text-success">
                 {documents.filter((d) => d.status === "Completed").length} indexed
               </span>
@@ -217,17 +281,25 @@ export default function Dashboard() {
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
                 Total Queries
               </h2>
+
               <span className={statIcon}>
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-title-lg"
+                  aria-hidden="true"
+                >
                   forum
                 </span>
               </span>
             </header>
+
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
                 1,847
               </p>
-              <span className="font-label text-label-md text-success">+14% vs last mo</span>
+
+              <span className="font-label text-label-md text-success">
+                +14% vs last mo
+              </span>
             </div>
           </article>
 
@@ -236,21 +308,28 @@ export default function Dashboard() {
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
                 Storage Used
               </h2>
+
               <span className={statIcon}>
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-title-lg"
+                  aria-hidden="true"
+                >
                   cloud_done
                 </span>
               </span>
             </header>
+
             <div className="flex flex-col gap-gutter-sm">
               <div className="flex items-baseline justify-between gap-gutter-sm">
                 <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
                   1.8 GB
                 </p>
+
                 <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
                   of 5.0 GB (36%)
                 </span>
               </div>
+
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
                 role="progressbar"
@@ -277,6 +356,7 @@ export default function Dashboard() {
               >
                 Recent Documents
               </h2>
+
               <div className="flex items-center gap-gutter-sm">
                 <button
                   type="button"
@@ -287,11 +367,14 @@ export default function Dashboard() {
                     {showEmptyState ? "Show Documents" : "Preview Empty State"}
                   </span>
                 </button>
+
                 <Link
                   to="/documents"
                   className="inline-flex items-center justify-center gap-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
                 >
-                  <span className="font-label text-label-md">View All</span>
+                  <span className="font-label text-label-md">
+                    View All
+                  </span>
                 </Link>
               </div>
             </div>
@@ -306,24 +389,33 @@ export default function Dashboard() {
                     cloud_upload
                   </span>
                 </span>
+
                 <div className="flex max-w-sm flex-col gap-gutter-xs">
                   <h3 className="font-headline text-headline-sm text-light-on-surface">
                     No documents uploaded yet
                   </h3>
+
                   <p className="font-body text-body-md text-light-on-surface-variant">
                     Upload your first PDF, lecture note, or research paper to ask AI questions with
                     source citations.
                   </p>
                 </div>
+
                 <button
                   type="button"
                   onClick={openUploadPicker}
                   className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container"
                 >
-                  <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                  <span
+                    className="material-symbols-outlined text-title-lg"
+                    aria-hidden="true"
+                  >
                     upload_file
                   </span>
-                  <span className="font-label text-label-lg">Upload Your First Document</span>
+
+                  <span className="font-label text-label-lg">
+                    Upload Your First Document
+                  </span>
                 </button>
               </div>
             ) : (
@@ -334,38 +426,57 @@ export default function Dashboard() {
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-light-outline-variant/60 bg-light-surface-container-low/60">
-                      <th scope="col" className="px-gutter-md py-gutter-sm text-light-on-surface-variant">
-                        <span className="font-label text-label-md">Document Name</span>
+                      <th
+                        scope="col"
+                        className="px-gutter-md py-gutter-sm text-light-on-surface-variant"
+                      >
+                        <span className="font-label text-label-md">
+                          Document Name
+                        </span>
                       </th>
+
                       <th
                         scope="col"
                         className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
                       >
-                        <span className="font-label text-label-md">Upload Date</span>
+                        <span className="font-label text-label-md">
+                          Upload Date
+                        </span>
                       </th>
+
                       <th
                         scope="col"
                         className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
                       >
-                        <span className="font-label text-label-md">File Type</span>
+                        <span className="font-label text-label-md">
+                          File Type
+                        </span>
                       </th>
+
                       <th
                         scope="col"
                         className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
                       >
-                        <span className="font-label text-label-md">Status</span>
+                        <span className="font-label text-label-md">
+                          Status
+                        </span>
                       </th>
+
                       <th
                         scope="col"
                         className="whitespace-nowrap px-gutter-md py-gutter-sm text-right text-light-on-surface-variant"
                       >
-                        <span className="font-label text-label-md">Actions</span>
+                        <span className="font-label text-label-md">
+                          Actions
+                        </span>
                       </th>
                     </tr>
                   </thead>
+
                   <tbody className="divide-y divide-light-outline-variant/40">
                     {visibleDocuments.map((document) => {
                       const isMenuOpen = openMenuDocId === document.id;
+
                       return (
                         <tr
                           key={document.id}
@@ -382,23 +493,32 @@ export default function Dashboard() {
                               >
                                 {FILE_ICONS[document.type] ?? "description"}
                               </span>
-                              <span className="font-title text-title-sm">{document.name}</span>
+
+                              <span className="font-title text-title-sm">
+                                {document.name}
+                              </span>
                             </Link>
                           </td>
+
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md tabular-nums text-light-on-surface-variant">
-                            <span className="font-body text-body-md">{document.date}</span>
+                            <span className="font-body text-body-md">
+                              {document.date}
+                            </span>
                           </td>
+
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md">
                             <span className="rounded-sm bg-light-surface-container px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">
                               {document.type}
                             </span>
                           </td>
+
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md">
                             <StatusBadge
                               variant={getStatusVariant(document.status)}
                               label={formatStatus(document.status)}
                             />
                           </td>
+
                           <td className="relative whitespace-nowrap px-gutter-md py-gutter-md text-right">
                             <button
                               type="button"
@@ -406,7 +526,7 @@ export default function Dashboard() {
                               aria-haspopup="menu"
                               onClick={() =>
                                 setOpenMenuDocId((prev) =>
-                                  prev === document.id ? null : document.id,
+                                  prev === document.id ? null : document.id
                                 )
                               }
                               aria-label={`Document actions for ${document.name}`}
@@ -434,11 +554,15 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                  <span
+                                    className="material-symbols-outlined text-title-md"
+                                    aria-hidden="true"
+                                  >
                                     open_in_new
                                   </span>
                                   Open in Workspace
                                 </button>
+
                                 <button
                                   type="button"
                                   role="menuitem"
@@ -448,11 +572,15 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                  <span
+                                    className="material-symbols-outlined text-title-md"
+                                    aria-hidden="true"
+                                  >
                                     summarize
                                   </span>
                                   Summarize
                                 </button>
+
                                 <button
                                   type="button"
                                   role="menuitem"
@@ -462,11 +590,15 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                  <span
+                                    className="material-symbols-outlined text-title-md"
+                                    aria-hidden="true"
+                                  >
                                     quiz
                                   </span>
                                   Generate MCQs
                                 </button>
+
                                 <button
                                   type="button"
                                   role="menuitem"
@@ -477,7 +609,10 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-error hover:bg-light-error-container/40"
                                 >
-                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                  <span
+                                    className="material-symbols-outlined text-title-md"
+                                    aria-hidden="true"
+                                  >
                                     delete
                                   </span>
                                   Delete
@@ -535,15 +670,18 @@ export default function Dashboard() {
                         {action.icon}
                       </span>
                     </span>
+
                     <div className="min-w-0">
                       <h3 className="font-title text-title-sm text-light-on-surface">
                         {action.label}
                       </h3>
+
                       <p className="font-body text-body-sm text-light-on-surface-variant">
                         {action.description}
                       </p>
                     </div>
                   </div>
+
                   <span
                     className="material-symbols-outlined shrink-0 text-title-md text-light-on-surface-variant"
                     aria-hidden="true"

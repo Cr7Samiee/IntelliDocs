@@ -18,6 +18,7 @@ export default function Topbar({
     user,
     preferences,
     toggleTheme,
+    signOut,
     notifications,
     unreadCount,
     markNotificationRead,
@@ -268,8 +269,9 @@ export default function Topbar({
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
+              onClick={async () => {
                 setOpenMenu(null);
+                await signOut();
                 showToast("Signed out.");
                 navigate("/login");
               }}

@@ -56,6 +56,7 @@ export default function Settings() {
     updateUser,
     preferences,
     updatePreferences,
+    signOut,
     documents,
     resetWorkspace,
   } = useWorkspace();
@@ -587,7 +588,8 @@ export default function Settings() {
                   <div className="flex flex-wrap items-center justify-between gap-gutter-md">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
+                        await signOut();
                         showToast("Signed out of workspace.");
                         navigate("/login");
                       }}

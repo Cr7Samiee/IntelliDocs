@@ -64,7 +64,7 @@ function SidebarNavGroup({ links, onNavigate }) {
 export default function Sidebar({ open, onNavigate }) {
   const navigate = useNavigate();
   const showToast = useToast();
-  const { user, preferences, toggleTheme } = useWorkspace();
+  const { user, preferences, toggleTheme, signOut } = useWorkspace();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -169,9 +169,10 @@ export default function Sidebar({ open, onNavigate }) {
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
+              onClick={async () => {
                 setAccountMenuOpen(false);
                 onNavigate?.();
+                await signOut();
                 showToast("Signed out.");
                 navigate("/login");
               }}

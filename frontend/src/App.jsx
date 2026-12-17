@@ -10,6 +10,7 @@ import MyDocuments from "./pages/MyDocuments";
 import Settings from "./pages/Settings";
 import Signup from "./pages/Signup";
 import Summaries from "./pages/Summaries";
+import SsoCallback from "./pages/SsoCallback";
 
 function App() {
   return (
@@ -19,6 +20,7 @@ function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/sso-callback" element={<SsoCallback />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/documents" element={<MyDocuments />} />
             <Route path="/workspace" element={<DocumentWorkspace />} />
