@@ -63,7 +63,7 @@ The project combines modern web technologies, Large Language Models (LLMs), sema
 | Large Language Model | Google Gemini |
 | Embedding Models | Hugging Face |
 | Database | Supabase PostgreSQL |
-| Authentication | Supabase Auth |
+| Authentication | Clerk Auth |
 | Vector Search | pgvector |
 | File Storage | Supabase Storage |
 | API Testing | Postman, Swagger UI |
