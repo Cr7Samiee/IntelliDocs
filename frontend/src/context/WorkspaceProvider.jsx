@@ -241,11 +241,19 @@ export function WorkspaceProvider({ children }) {
 
   const timersRef = useRef([]);
 
-  const { isSignedIn, isLoaded, signOut: clerkSignOut } = useAuth();
+  const {
+  isSignedIn,
+  isLoaded,
+  getToken,
+  signOut: clerkSignOut,
+} = useAuth();
+
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
 
   // Tracks whether the current Clerk profile has synchronized.
   const [profileSyncedFor, setProfileSyncedFor] = useState(null);
+const [profileSyncError, setProfileSyncError] = useState("");
+const [syncRetry, setSyncRetry] = useState(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle(
@@ -255,53 +263,116 @@ export function WorkspaceProvider({ children }) {
   }, [preferences.theme]);
 
   // Synchronize the authenticated Clerk profile with workspace user data.
-  useEffect(() => {
-    if (!isLoaded || !isUserLoaded) return;
+  
+useEffect(() => {
+  if (!isLoaded || !isUserLoaded) return;
 
-    if (!isSignedIn || !clerkUser) {
-      setUser({});
+  let cancelled = false;
 
-      try {
-        window.localStorage.removeItem(STORAGE_KEYS.user);
-      } catch {
-        // Ignore storage errors.
-      }
-
-      setProfileSyncedFor("signed-out");
-      return;
-    }
-
-    const primaryEmail =
-      clerkUser.primaryEmailAddress?.emailAddress ??
-      clerkUser.emailAddresses?.[0]?.emailAddress ??
-      "";
-
-    const fullName =
-      clerkUser.fullName ||
-      [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
-      primaryEmail.split("@")[0] ||
-      "User";
-
-    const nextUser = {
-      id: clerkUser.id,
-      name: fullName,
-      email: primaryEmail,
-      avatar: clerkUser.imageUrl || "",
-    };
-
-    setUser(nextUser);
+  if (!isSignedIn || !clerkUser) {
+    setUser({});
 
     try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.user,
-        JSON.stringify(nextUser),
-      );
+      window.localStorage.removeItem(STORAGE_KEYS.user);
     } catch {
       // Ignore storage errors.
     }
 
-    setProfileSyncedFor(clerkUser.id);
-  }, [isLoaded, isUserLoaded, isSignedIn, clerkUser]);
+    setProfileSyncError("");
+    setProfileSyncedFor("signed-out");
+    return;
+  }
+
+  async function synchronizeProfile() {
+    try {
+      setProfileSyncError("");
+
+      // Get authenticated Clerk session token.
+      const token = await getToken();
+
+      if (!token) {
+        throw new Error("Unable to obtain Clerk authentication token.");
+      }
+
+      // Synchronize user with FastAPI and Supabase.
+      const API_URL = (
+        import.meta.env.VITE_API_URL || "http://localhost:8000"
+      ).replace(/\/+$/, "");
+
+      const response = await fetch(`${API_URL}/auth/sync`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+
+        throw new Error(
+          result.detail || "Failed to synchronize your account."
+        );
+      }
+
+      // Build workspace profile after successful synchronization.
+      const primaryEmail =
+        clerkUser.primaryEmailAddress?.emailAddress ??
+        clerkUser.emailAddresses?.[0]?.emailAddress ??
+        "";
+
+      const fullName =
+        clerkUser.fullName ||
+        [clerkUser.firstName, clerkUser.lastName]
+          .filter(Boolean)
+          .join(" ") ||
+        primaryEmail.split("@")[0] ||
+        "User";
+
+      const nextUser = {
+        id: clerkUser.id,
+        name: fullName,
+        email: primaryEmail,
+        avatar: clerkUser.imageUrl || "",
+      };
+
+      if (cancelled) return;
+
+      setUser(nextUser);
+
+      try {
+        window.localStorage.setItem(
+          STORAGE_KEYS.user,
+          JSON.stringify(nextUser)
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+
+      setProfileSyncedFor(clerkUser.id);
+
+      console.log("Clerk user synchronized with Supabase.");
+    } catch (error) {
+      if (cancelled) return;
+
+      console.error("User synchronization failed:", error);
+      setProfileSyncError(error.message);
+    }
+  }
+
+  synchronizeProfile();
+
+  return () => {
+    cancelled = true;
+  };
+}, [
+  isLoaded,
+  isUserLoaded,
+  isSignedIn,
+  clerkUser,
+  getToken,
+  syncRetry,
+]);
+
 
   // Persist preferences.
   useEffect(() => {

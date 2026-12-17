@@ -44,6 +44,7 @@ export default function Dashboard() {
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
   const [backendStatus, setBackendStatus] = useState("Checking...");
 
+  // Check backend connection
   useEffect(() => {
     async function checkBackend() {
       try {
@@ -62,6 +63,7 @@ export default function Dashboard() {
     checkBackend();
   }, []);
 
+  // Close document menu when clicking outside
   useEffect(() => {
     if (!openMenuDocId) return undefined;
 
@@ -426,49 +428,24 @@ export default function Dashboard() {
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-light-outline-variant/60 bg-light-surface-container-low/60">
-                      <th
-                        scope="col"
-                        className="px-gutter-md py-gutter-sm text-light-on-surface-variant"
-                      >
-                        <span className="font-label text-label-md">
-                          Document Name
-                        </span>
+                      <th scope="col" className="px-gutter-md py-gutter-sm text-light-on-surface-variant">
+                        <span className="font-label text-label-md">Document Name</span>
                       </th>
 
-                      <th
-                        scope="col"
-                        className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
-                      >
-                        <span className="font-label text-label-md">
-                          Upload Date
-                        </span>
+                      <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant">
+                        <span className="font-label text-label-md">Upload Date</span>
                       </th>
 
-                      <th
-                        scope="col"
-                        className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
-                      >
-                        <span className="font-label text-label-md">
-                          File Type
-                        </span>
+                      <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant">
+                        <span className="font-label text-label-md">File Type</span>
                       </th>
 
-                      <th
-                        scope="col"
-                        className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant"
-                      >
-                        <span className="font-label text-label-md">
-                          Status
-                        </span>
+                      <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-sm text-light-on-surface-variant">
+                        <span className="font-label text-label-md">Status</span>
                       </th>
 
-                      <th
-                        scope="col"
-                        className="whitespace-nowrap px-gutter-md py-gutter-sm text-right text-light-on-surface-variant"
-                      >
-                        <span className="font-label text-label-md">
-                          Actions
-                        </span>
+                      <th scope="col" className="whitespace-nowrap px-gutter-md py-gutter-sm text-right text-light-on-surface-variant">
+                        <span className="font-label text-label-md">Actions</span>
                       </th>
                     </tr>
                   </thead>
@@ -487,10 +464,7 @@ export default function Dashboard() {
                               to={`/workspace/${document.id}`}
                               className="flex items-center gap-gutter-sm transition-colors duration-state-change hover:text-light-primary"
                             >
-                              <span
-                                className="material-symbols-outlined shrink-0 text-title-lg text-light-primary"
-                                aria-hidden="true"
-                              >
+                              <span className="material-symbols-outlined shrink-0 text-title-lg text-light-primary" aria-hidden="true">
                                 {FILE_ICONS[document.type] ?? "description"}
                               </span>
 
@@ -501,9 +475,7 @@ export default function Dashboard() {
                           </td>
 
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md tabular-nums text-light-on-surface-variant">
-                            <span className="font-body text-body-md">
-                              {document.date}
-                            </span>
+                            <span className="font-body text-body-md">{document.date}</span>
                           </td>
 
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md">
@@ -532,10 +504,7 @@ export default function Dashboard() {
                               aria-label={`Document actions for ${document.name}`}
                               className="inline-flex h-8 w-8 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
                             >
-                              <span
-                                className="material-symbols-outlined text-title-lg"
-                                aria-hidden="true"
-                              >
+                              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                                 more_horiz
                               </span>
                             </button>
@@ -554,10 +523,7 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span
-                                    className="material-symbols-outlined text-title-md"
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                                     open_in_new
                                   </span>
                                   Open in Workspace
@@ -572,10 +538,7 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span
-                                    className="material-symbols-outlined text-title-md"
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                                     summarize
                                   </span>
                                   Summarize
@@ -590,10 +553,7 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                                 >
-                                  <span
-                                    className="material-symbols-outlined text-title-md"
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                                     quiz
                                   </span>
                                   Generate MCQs
@@ -609,10 +569,7 @@ export default function Dashboard() {
                                   }}
                                   className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-error hover:bg-light-error-container/40"
                                 >
-                                  <span
-                                    className="material-symbols-outlined text-title-md"
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                                     delete
                                   </span>
                                   Delete
@@ -663,10 +620,7 @@ export default function Dashboard() {
                 >
                   <div className="flex min-w-0 items-center gap-gutter-md">
                     <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-light-surface-container-low text-light-primary">
-                      <span
-                        className="material-symbols-outlined text-title-lg"
-                        aria-hidden="true"
-                      >
+                      <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                         {action.icon}
                       </span>
                     </span>
@@ -682,10 +636,7 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <span
-                    className="material-symbols-outlined shrink-0 text-title-md text-light-on-surface-variant"
-                    aria-hidden="true"
-                  >
+                  <span className="material-symbols-outlined shrink-0 text-title-md text-light-on-surface-variant" aria-hidden="true">
                     chevron_right
                   </span>
                 </button>
