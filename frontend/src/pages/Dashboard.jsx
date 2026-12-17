@@ -1,16 +1,15 @@
-import { useRef, useState ,useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
-import { apiRequest } from "../services/api";
 import { useToast } from "../components/useToast";
+import { useWorkspace } from "../context/useWorkspace";
 import {
-  DASHBOARD_DOCUMENT_IDS,
   FILE_ICONS,
-  getDocument,
-  getStatusVariant,
   formatStatus,
+  getStatusVariant,
 } from "../data/documents";
+import { apiRequest } from "../services/api";
 
 const statCard =
   "flex h-full flex-col justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm";
@@ -18,33 +17,52 @@ const statIcon =
   "inline-flex h-9 w-9 items-center justify-center rounded bg-light-surface-container-low text-light-primary";
 
 export default function Dashboard() {
-  
   const navigate = useNavigate();
   const showToast = useToast();
+  const { documents, uploadDocuments, deleteDocument } = useWorkspace();
   const uploadInputRef = useRef(null);
+  const menuContainerRef = useRef(null);
   const [search, setSearch] = useState("");
   const [showEmptyState, setShowEmptyState] = useState(false);
-//1/ Backend Connection Status
-const [backendStatus, setBackendStatus] = useState("Checking...");
-//2. Check backend when Dashboard Loads
- useEffect(() => {
+  const [openMenuDocId, setOpenMenuDocId] = useState(null);
+  const [backendStatus, setBackendStatus] = useState("Checking...");
+
+  useEffect(() => {
     async function checkBackend() {
       try {
         const data = await apiRequest("/health");
-
         if (data.status === "healthy") {
           setBackendStatus("Connected");
         } else {
           setBackendStatus("Unhealthy");
         }
-      } catch (error) {
+      } catch {
         setBackendStatus("Disconnected");
       }
     }
 
     checkBackend();
   }, []);
-  const recentDocuments = DASHBOARD_DOCUMENT_IDS.map(getDocument).filter(Boolean);
+
+  useEffect(() => {
+    if (!openMenuDocId) return undefined;
+    function handleOutsideClick(event) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target)) {
+        setOpenMenuDocId(null);
+      }
+    }
+    function handleEscape(event) {
+      if (event.key === "Escape") setOpenMenuDocId(null);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openMenuDocId]);
+
+  const recentDocuments = documents.slice(0, 5);
   const query = search.trim().toLowerCase();
   const visibleDocuments = recentDocuments.filter((document) => {
     if (!query) return true;
@@ -59,9 +77,10 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
   }
 
   function handleFileSelected(event) {
-    const file = event.target.files?.[0];
-    if (file) {
-      showToast(`Selected ${file.name}. Upload will start when the backend is connected.`);
+    const added = uploadDocuments(event.target.files);
+    if (added.length > 0) {
+      const label = added.length === 1 ? added[0].name : `${added.length} documents`;
+      showToast(`Uploaded ${label}. Indexing in progress...`);
     }
     event.target.value = "";
   }
@@ -102,15 +121,22 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
         navigate("/chat");
         break;
       case "summary":
-        showToast("Choose a document to summarize from My Documents.");
+        navigate("/summaries");
         break;
       case "mcq":
-        showToast("MCQ Generator will open once the RAG backend is connected.");
+        navigate("/mcqs");
         break;
       default:
         break;
     }
   }
+
+  const backendVariant =
+    backendStatus === "Connected"
+      ? "success"
+      : backendStatus === "Checking..."
+        ? "warning"
+        : "neutral";
 
   return (
     <AppLayout
@@ -123,6 +149,7 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
         ref={uploadInputRef}
         type="file"
         accept=".pdf,.docx,.txt,.md"
+        multiple
         className="hidden"
         onChange={handleFileSelected}
       />
@@ -133,18 +160,18 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
           className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex flex-col gap-gutter-xs">
-            <h1
-              id="welcome-heading"
-              className="text-balance font-headline text-headline-lg text-light-on-surface"
-            >
-              Welcome back!
-            </h1>
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <h1
+                id="welcome-heading"
+                className="text-balance font-headline text-headline-lg text-light-on-surface"
+              >
+                Welcome back!
+              </h1>
+              <StatusBadge variant={backendVariant} label={`Backend: ${backendStatus}`} />
+            </div>
             <p className="text-pretty font-body text-body-md text-light-on-surface-variant">
               Your intelligent workspace for documents and knowledge.
             </p>
-            <p className="text-sm font-medium">
-  Backend Status: {backendStatus}
-</p>
           </div>
           <div className="shrink-0">
             <button
@@ -177,9 +204,11 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
             </header>
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                142
+                {documents.length}
               </p>
-              <span className="font-label text-label-md text-success">+8 this week</span>
+              <span className="font-label text-label-md text-success">
+                {documents.filter((d) => d.status === "Completed").length} indexed
+              </span>
             </div>
           </article>
 
@@ -267,7 +296,7 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
               </div>
             </div>
 
-            {showEmptyState ? (
+            {showEmptyState || documents.length === 0 ? (
               <div className="flex w-full flex-col items-center justify-center gap-gutter-md rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary">
                   <span
@@ -298,7 +327,10 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
                 </button>
               </div>
             ) : (
-              <div className="w-full overflow-x-auto rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm">
+              <div
+                ref={menuContainerRef}
+                className="w-full overflow-x-auto rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm"
+              >
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-light-outline-variant/60 bg-light-surface-container-low/60">
@@ -332,58 +364,130 @@ const [backendStatus, setBackendStatus] = useState("Checking...");
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-light-outline-variant/40">
-                    {visibleDocuments.map((document) => (
-                      <tr
-                        key={document.id}
-                        className="transition-colors duration-state-change hover:bg-light-surface-container-low/40"
-                      >
-                        <td className="px-gutter-md py-gutter-md text-light-on-surface">
-                          <Link
-                            to={`/workspace/${document.id}`}
-                            className="flex items-center gap-gutter-sm transition-colors duration-state-change hover:text-light-primary"
-                          >
-                            <span
-                              className="material-symbols-outlined shrink-0 text-title-lg text-light-primary"
-                              aria-hidden="true"
+                    {visibleDocuments.map((document) => {
+                      const isMenuOpen = openMenuDocId === document.id;
+                      return (
+                        <tr
+                          key={document.id}
+                          className="transition-colors duration-state-change hover:bg-light-surface-container-low/40"
+                        >
+                          <td className="px-gutter-md py-gutter-md text-light-on-surface">
+                            <Link
+                              to={`/workspace/${document.id}`}
+                              className="flex items-center gap-gutter-sm transition-colors duration-state-change hover:text-light-primary"
                             >
-                              {FILE_ICONS[document.type]}
+                              <span
+                                className="material-symbols-outlined shrink-0 text-title-lg text-light-primary"
+                                aria-hidden="true"
+                              >
+                                {FILE_ICONS[document.type] ?? "description"}
+                              </span>
+                              <span className="font-title text-title-sm">{document.name}</span>
+                            </Link>
+                          </td>
+                          <td className="whitespace-nowrap px-gutter-md py-gutter-md tabular-nums text-light-on-surface-variant">
+                            <span className="font-body text-body-md">{document.date}</span>
+                          </td>
+                          <td className="whitespace-nowrap px-gutter-md py-gutter-md">
+                            <span className="rounded-sm bg-light-surface-container px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">
+                              {document.type}
                             </span>
-                            <span className="font-title text-title-sm">{document.name}</span>
-                          </Link>
-                        </td>
-                        <td className="whitespace-nowrap px-gutter-md py-gutter-md tabular-nums text-light-on-surface-variant">
-                          <span className="font-body text-body-md">{document.date}</span>
-                        </td>
-                        <td className="whitespace-nowrap px-gutter-md py-gutter-md">
-                          <span className="rounded-sm bg-light-surface-container px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">
-                            {document.type}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-gutter-md py-gutter-md">
-                          <StatusBadge
-                            variant={getStatusVariant(document.status)}
-                            label={formatStatus(document.status)}
-                          />
-                        </td>
-                        <td className="whitespace-nowrap px-gutter-md py-gutter-md text-right">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              showToast("Actions: Open in Workspace, Summarize, Delete")
-                            }
-                            aria-label={`Document actions for ${document.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
-                          >
-                            <span
-                              className="material-symbols-outlined text-title-lg"
-                              aria-hidden="true"
+                          </td>
+                          <td className="whitespace-nowrap px-gutter-md py-gutter-md">
+                            <StatusBadge
+                              variant={getStatusVariant(document.status)}
+                              label={formatStatus(document.status)}
+                            />
+                          </td>
+                          <td className="relative whitespace-nowrap px-gutter-md py-gutter-md text-right">
+                            <button
+                              type="button"
+                              aria-expanded={isMenuOpen}
+                              aria-haspopup="menu"
+                              onClick={() =>
+                                setOpenMenuDocId((prev) =>
+                                  prev === document.id ? null : document.id,
+                                )
+                              }
+                              aria-label={`Document actions for ${document.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
                             >
-                              more_horiz
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                              <span
+                                className="material-symbols-outlined text-title-lg"
+                                aria-hidden="true"
+                              >
+                                more_horiz
+                              </span>
+                            </button>
+
+                            {isMenuOpen && (
+                              <div
+                                role="menu"
+                                className="absolute right-gutter-md top-12 z-20 flex w-48 flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs text-left shadow-lg"
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuDocId(null);
+                                    navigate(`/workspace/${document.id}`);
+                                  }}
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                                >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                    open_in_new
+                                  </span>
+                                  Open in Workspace
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuDocId(null);
+                                    navigate(`/summaries?doc=${document.id}`);
+                                  }}
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                                >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                    summarize
+                                  </span>
+                                  Summarize
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuDocId(null);
+                                    navigate(`/mcqs?doc=${document.id}`);
+                                  }}
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                                >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                    quiz
+                                  </span>
+                                  Generate MCQs
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuDocId(null);
+                                    deleteDocument(document.id);
+                                    showToast(`Deleted ${document.name}.`);
+                                  }}
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-error hover:bg-light-error-container/40"
+                                >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                    delete
+                                  </span>
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {visibleDocuments.length === 0 && (
                       <tr>

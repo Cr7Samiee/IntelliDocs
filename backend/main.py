@@ -1,11 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from services.supabase_client import supabase
+from api.routes.auth import router as auth_router
 
 app = FastAPI(
     title="IntelliDocs API",
     description="An AI-powered document assistant built using Retrieval-Augmented Generation (RAG).",
     version="1.0.0"
 )
+app.include_router(auth_router)
 
 # CORS Configuration
 app.add_middleware(
@@ -28,14 +31,23 @@ def home():
     }
 
 
-@app.get("/health")
-def health_check():
-    return {
-        "status": "healthy",
-        "service": "IntelliDocs Backend",
-        "message": "All systems are operational."
-    }
+@app.get("/supabase-health")
+def supabase_health_check():
+    try:
+        response = supabase.auth.get_user()
 
+        return {
+            "status": "connected",
+            "service": "Supabase Auth",
+            "message": "Successfully communicated with Supabase."
+        }
+
+    except Exception as e:
+        return {
+            "status": "error",
+            "service": "Supabase Auth",
+            "message": str(e)
+        }
 
 @app.get("/about")
 def about():

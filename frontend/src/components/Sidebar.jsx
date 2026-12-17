@@ -1,8 +1,9 @@
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
+import { useWorkspace } from "../context/useWorkspace";
 import Avatar from "./Avatar";
 import BrandMark from "./BrandMark";
 import { useToast } from "./useToast";
-import { USER } from "../data/user";
 
 const WORKSPACE_LINKS = [
   { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
@@ -11,16 +12,12 @@ const WORKSPACE_LINKS = [
 ];
 
 const AI_TOOL_LINKS = [
-  {
-    label: "Summaries",
-    icon: "summarize",
-    message: "Summaries will open here once the RAG backend is connected.",
-  },
-  {
-    label: "MCQ Generator",
-    icon: "quiz",
-    message: "MCQ Generator will open here once the RAG backend is connected.",
-  },
+  { to: "/summaries", label: "Summaries", icon: "summarize" },
+  { to: "/mcqs", label: "MCQ Generator", icon: "quiz" },
+];
+
+const PREFERENCE_LINKS = [
+  { to: "/settings", label: "Settings", icon: "settings" },
 ];
 
 const itemBase =
@@ -34,8 +31,60 @@ function SectionLabel({ children }) {
   );
 }
 
+function SidebarNavGroup({ links, onNavigate }) {
+  return links.map((link) => (
+    <NavLink
+      key={link.to}
+      to={link.to}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        `${itemBase} ${
+          isActive
+            ? "bg-light-surface-container-low text-light-primary"
+            : "text-light-on-surface-variant hover:bg-light-surface-container-low/60 hover:text-light-on-surface"
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <span
+            className="material-symbols-outlined text-title-lg"
+            style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            aria-hidden="true"
+          >
+            {link.icon}
+          </span>
+          <span className="font-label text-label-lg">{link.label}</span>
+        </>
+      )}
+    </NavLink>
+  ));
+}
+
 export default function Sidebar({ open, onNavigate }) {
+  const navigate = useNavigate();
   const showToast = useToast();
+  const { user, preferences, toggleTheme } = useWorkspace();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+    function handleOutsideClick(event) {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function handleEscape(event) {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   return (
     <aside
@@ -45,92 +94,112 @@ export default function Sidebar({ open, onNavigate }) {
       } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between border-r border-light-outline-variant/60 bg-light-surface-container-lowest lg:static lg:z-auto lg:min-h-screen lg:translate-x-0`}
     >
       <div>
-        <div className="flex h-16 items-center gap-gutter-sm border-b border-light-outline-variant/40 px-gutter-lg">
+        <NavLink
+          to="/dashboard"
+          onClick={onNavigate}
+          className="flex h-16 items-center gap-gutter-sm border-b border-light-outline-variant/40 px-gutter-lg"
+        >
           <BrandMark />
           <span className="font-headline text-headline-sm tracking-tight text-light-on-surface">
             IntelliDocs
           </span>
-        </div>
+        </NavLink>
 
         <nav aria-label="Main navigation" className="flex flex-col gap-gutter-lg p-gutter-md">
           <div className="flex flex-col gap-gutter-xs">
             <SectionLabel>Workspace</SectionLabel>
-            {WORKSPACE_LINKS.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  `${itemBase} ${
-                    isActive
-                      ? "bg-light-surface-container-low text-light-primary"
-                      : "text-light-on-surface-variant hover:bg-light-surface-container-low/60 hover:text-light-on-surface"
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span
-                      className="material-symbols-outlined text-title-lg"
-                      style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
-                      aria-hidden="true"
-                    >
-                      {link.icon}
-                    </span>
-                    <span className="font-label text-label-lg">{link.label}</span>
-                  </>
-                )}
-              </NavLink>
-            ))}
+            <SidebarNavGroup links={WORKSPACE_LINKS} onNavigate={onNavigate} />
           </div>
 
           <div className="flex flex-col gap-gutter-xs">
             <SectionLabel>AI Tools</SectionLabel>
-            {AI_TOOL_LINKS.map((link) => (
-              <button
-                key={link.label}
-                type="button"
-                onClick={() => showToast(link.message)}
-                className={`${itemBase} text-left text-light-on-surface-variant hover:bg-light-surface-container-low/60 hover:text-light-on-surface`}
-              >
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-                  {link.icon}
-                </span>
-                <span className="font-label text-label-lg">{link.label}</span>
-              </button>
-            ))}
+            <SidebarNavGroup links={AI_TOOL_LINKS} onNavigate={onNavigate} />
           </div>
 
           <div className="flex flex-col gap-gutter-xs">
             <SectionLabel>Preferences</SectionLabel>
-            <button
-              type="button"
-              onClick={() => showToast("Settings will be available once accounts are connected.")}
-              className={`${itemBase} text-left text-light-on-surface-variant hover:bg-light-surface-container-low/60 hover:text-light-on-surface`}
-            >
-              <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-                settings
-              </span>
-              <span className="font-label text-label-lg">Settings</span>
-            </button>
+            <SidebarNavGroup links={PREFERENCE_LINKS} onNavigate={onNavigate} />
           </div>
         </nav>
       </div>
 
-      <div className="border-t border-light-outline-variant/40 p-gutter-md">
+      <div ref={menuRef} className="relative border-t border-light-outline-variant/40 p-gutter-md">
+        {accountMenuOpen && (
+          <div
+            role="menu"
+            className="absolute bottom-full left-gutter-md right-gutter-md mb-gutter-xs flex flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs shadow-lg"
+          >
+            <div className="border-b border-light-outline-variant/40 px-gutter-sm py-gutter-xs">
+              <p className="font-label text-label-md text-light-on-surface">{user.plan}</p>
+              <p className="truncate font-body text-body-sm text-light-on-surface-variant">
+                {user.role ?? "Workspace Member"}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onNavigate?.();
+                navigate("/settings");
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                manage_accounts
+              </span>
+              Profile &amp; Settings
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                toggleTheme();
+                showToast(
+                  preferences.theme === "dark" ? "Switched to Light Mode." : "Switched to Dark Mode.",
+                );
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                {preferences.theme === "dark" ? "light_mode" : "dark_mode"}
+              </span>
+              {preferences.theme === "dark" ? "Light Mode" : "Dark Mode"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAccountMenuOpen(false);
+                onNavigate?.();
+                showToast("Signed out.");
+                navigate("/login");
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-error hover:bg-light-error-container/40"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                logout
+              </span>
+              Sign Out
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
-          onClick={() => showToast(`Account menu: ${USER.name} (${USER.plan})`)}
+          aria-expanded={accountMenuOpen}
+          aria-haspopup="menu"
+          onClick={() => setAccountMenuOpen((prev) => !prev)}
           className="flex w-full items-center justify-between gap-gutter-sm rounded p-gutter-xs text-left transition-colors duration-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <div className="flex min-w-0 items-center gap-gutter-sm">
             <Avatar className="h-8 w-8" />
             <div className="min-w-0">
               <p className="truncate font-title text-title-sm text-light-on-surface">
-                {USER.name}
+                {user.name}
               </p>
               <p className="truncate font-body text-body-sm text-light-on-surface-variant">
-                {USER.email}
+                {user.email}
               </p>
             </div>
           </div>
