@@ -705,6 +705,32 @@ useEffect(() => {
     (isSignedIn
       ? Boolean(clerkUser && profileSyncedFor === clerkUser.id)
       : profileSyncedFor === "signed-out");
+  if (isSignedIn && profileSyncError) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-light-surface">
+      <div className="flex max-w-md flex-col items-center gap-4 p-6 text-center">
+        <h2 className="text-xl font-semibold text-light-on-surface">
+          Account synchronization failed
+        </h2>
+
+        <p className="text-sm text-light-on-surface-variant">
+          {profileSyncError}
+        </p>
+
+        <button
+          onClick={() => {
+            setProfileSyncError("");
+            setProfileSyncedFor(null);
+            setSyncRetry((prev) => prev + 1);
+          }}
+          className="rounded-lg bg-light-primary px-5 py-2 text-white"
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+  );
+}
 
   if (!isWorkspaceReady) {
     return (
