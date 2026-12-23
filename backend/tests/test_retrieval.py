@@ -1,10 +1,14 @@
+
 from rag.embeddings import embed_query
 from rag.vector_store import search_similar_chunks
 
 
-USER_ID = "user_3NbR42X91HLNRgmc0wRMVfuV3be"
+USER_ID = "user_3NbV42A2pp2feIdGV49R2bTLvG4"
 
-QUERY = "What is this document about?"
+# New research paper's UUID from Supabase
+DOCUMENT_ID = "e45a5ec1-d69e-436c-b09d-3f9561762da4"
+
+QUERY = "What is machine learning and which algorithms are discussed in this research paper?"
 
 
 def test_retrieval():
@@ -15,11 +19,12 @@ def test_retrieval():
     print(f"\nQuery: {QUERY}")
     print(f"Query embedding dimensions: {len(query_embedding)}")
 
-    # 2. Search for similar chunks
+    # 2. Search within our new document
     results = search_similar_chunks(
         query_embedding=query_embedding,
         user_id=USER_ID,
         match_count=5,
+        document_id=DOCUMENT_ID,
     )
 
     # 3. Display retrieved results
