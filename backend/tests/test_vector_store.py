@@ -5,7 +5,7 @@ from rag.embeddings import embed_documents
 from rag.vector_store import store_document_chunks
 
 
-DOCUMENT_ID = "c1a52f58-63d0-49e8-8dc9-283803d4b68c"
+DOCUMENT_ID = "e45a5ec1-d69e-436c-b09d-3f9561762da4"
 
 
 def test_vector_storage():

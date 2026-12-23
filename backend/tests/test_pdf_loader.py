@@ -14,9 +14,13 @@ for document in documents:
     print("Content:", document.page_content)
     print("Metadata:", document.metadata)
 
-assert len(documents) > 0
-assert "IntelliDocs" in documents[0].page_content
+assert len(documents) == 8
+assert "Research on Machine Learning" in documents[0].page_content
 assert documents[0].metadata["file_type"] == "pdf"
 assert documents[0].metadata["page"] == 1
+
+# Check page metadata for every extracted page
+for index, document in enumerate(documents, start=1):
+    assert document.metadata["page"] == index
 
 print("\nPDF loader test passed!")
