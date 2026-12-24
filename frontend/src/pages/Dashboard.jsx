@@ -1,13 +1,14 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useUser } from "@clerk/react";
+import { useAuth, useUser } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import {
   FILE_ICONS,
+  formatDocumentDate,
   formatStatus,
   getStatusVariant,
 } from "../data/documents";
@@ -26,6 +27,7 @@ export default function Dashboard() {
 
   // Clerk user information
   const { isLoaded, user } = useUser();
+  const { isSignedIn, isLoaded: clerkLoaded, getToken } = useAuth();
 
   const userName =
     user?.firstName ||
@@ -43,6 +45,28 @@ export default function Dashboard() {
   const [showEmptyState, setShowEmptyState] = useState(false);
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
   const [backendStatus, setBackendStatus] = useState("Checking...");
+  const [stats, setStats] = useState(null);
+
+  // Fetch dashboard statistics from the authenticated backend.
+  const fetchStats = useCallback(async () => {
+    if (!isSignedIn || !clerkLoaded) return;
+
+    try {
+      const token = await getToken();
+      if (!token) {
+        throw new Error("Unable to obtain authentication token.");
+      }
+
+      const data = await apiRequest("/dashboard/stats", { token });
+      setStats(data);
+    } catch (error) {
+      console.error("Failed to fetch dashboard stats:", error);
+    }
+  }, [isSignedIn, clerkLoaded, getToken]);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
 
   // Check backend connection
   useEffect(() => {
@@ -91,7 +115,14 @@ export default function Dashboard() {
     };
   }, [openMenuDocId]);
 
-  const recentDocuments = documents.slice(0, 5);
+  const recentDocuments = (stats?.recent_documents || []).map((doc) => ({
+    id: doc.id,
+    name: doc.filename,
+    type: doc.file_type,
+    date: formatDocumentDate(doc.created_at),
+    status: doc.status ?? "Completed",
+    size: doc.size ?? "—",
+  }));
   const query = search.trim().toLowerCase();
 
   const visibleDocuments = recentDocuments.filter((document) => {
@@ -269,11 +300,11 @@ export default function Dashboard() {
 
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                {documents.length}
+                {stats?.total_documents ?? documents.length}
               </p>
 
               <span className="font-label text-label-md text-success">
-                {documents.filter((d) => d.status === "Completed").length} indexed
+                {recentDocuments.filter((d) => d.status === "Completed").length} indexed
               </span>
             </div>
           </article>
@@ -296,11 +327,11 @@ export default function Dashboard() {
 
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                0
+                {stats?.total_queries ?? 0}
               </p>
 
               <span className="font-label text-label-md text-light-on-surface-variant">
-                No queries yet
+                {stats?.total_queries ? "queries this session" : "No queries yet"}
               </span>
             </div>
           </article>
@@ -324,11 +355,11 @@ export default function Dashboard() {
             <div className="flex flex-col gap-gutter-sm">
               <div className="flex items-baseline justify-between gap-gutter-sm">
                 <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                  0 B
+                  {stats?.storage_used == null ? "—" : `${stats.storage_used} B`}
                 </p>
 
-                <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                  of 0 B (0%)
+                <span className="text-right font-label text-label-md text-light-on-surface-variant">
+                  {stats?.storage_used == null ? "Not tracked yet" : "Used this workspace"}
                 </span>
               </div>
 
@@ -338,7 +369,11 @@ export default function Dashboard() {
                 aria-valuenow={0}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-label="Storage used: 0%"
+                aria-label={
+                  stats?.storage_used == null
+                    ? "Storage usage not tracked yet"
+                    : "Storage used: 0%"
+                }
               >
                 <div className="h-full w-[0%] rounded-full bg-light-primary" />
               </div>

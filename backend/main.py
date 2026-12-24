@@ -187,3 +187,45 @@ def sync_user(
             status_code=500,
             detail="Unable to synchronize user with Supabase."
         )
+
+
+# Dashboard statistics for the authenticated user
+@app.get("/dashboard/stats")
+def get_dashboard_stats(
+    current_user: dict = Depends(get_current_user)
+):
+    clerk_user_id = current_user["clerk_user_id"]
+
+    try:
+        # Exact count of all documents belonging to the authenticated user.
+        count_response = (
+            supabase.table("documents")
+            .select("*", count="exact")
+            .eq("user_id", clerk_user_id)
+            .execute()
+        )
+        total_documents = count_response.count if count_response.count is not None else 0
+
+        # Latest five documents for the authenticated user.
+        recent_response = (
+            supabase.table("documents")
+            .select("id, filename, file_type, status, created_at")
+            .eq("user_id", clerk_user_id)
+            .order("created_at", desc=True)
+            .limit(5)
+            .execute()
+        )
+        recent_documents = recent_response.data or []
+
+        return {
+            "total_documents": total_documents,
+            "total_queries": 0,
+            "storage_used": None,
+            "recent_documents": recent_documents,
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve dashboard statistics."
+        )

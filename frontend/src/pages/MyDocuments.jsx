@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
+import Select from "../components/Select";
 import StatusBadge from "../components/StatusBadge";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { FILE_ICONS } from "../data/documents";
-
-const selectClass =
-  "rounded border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary";
 
 export default function MyDocuments() {
   const navigate = useNavigate();
@@ -172,30 +170,28 @@ export default function MyDocuments() {
           className="flex flex-col justify-between gap-gutter-md md:flex-row md:items-center"
         >
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            <select
+            <Select
               value={typeFilter}
               onChange={(event) => setTypeFilter(event.target.value)}
               aria-label="Filter by file type"
-              className={selectClass}
             >
               <option value="all">All File Types</option>
               <option value="PDF">PDF</option>
               <option value="DOCX">DOCX</option>
               <option value="TXT">TXT</option>
               <option value="MD">MD</option>
-            </select>
-            <select
+            </Select>
+            <Select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
               aria-label="Filter by processing status"
-              className={selectClass}
             >
               <option value="all">All Statuses</option>
               <option value="Completed">Completed</option>
               <option value="Processing">Processing</option>
               <option value="Uploading">Uploading</option>
               <option value="Failed">Failed</option>
-            </select>
+            </Select>
           </div>
 
           <div

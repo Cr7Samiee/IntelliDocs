@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
+import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { getMcqsForDocument } from "../data/aiContent";
@@ -134,18 +135,19 @@ export default function McqGenerator() {
                 >
                   Source Document
                 </label>
-                <select
+                <Select
                   id="mcq-doc-select"
                   value={activeDoc.id}
                   onChange={(e) => handleDocChange(e.target.value)}
-                  className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                  wrapperClassName="w-full"
+                  className="w-full"
                 >
                   {indexedDocuments.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="flex flex-col gap-gutter-xs">
@@ -155,7 +157,7 @@ export default function McqGenerator() {
                 >
                   Question Count
                 </label>
-                <select
+                <Select
                   id="mcq-count-select"
                   value={questionCount}
                   onChange={(e) => {
@@ -163,12 +165,13 @@ export default function McqGenerator() {
                     setAnswers({});
                     setSubmitted(false);
                   }}
-                  className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                  wrapperClassName="w-full"
+                  className="w-full"
                 >
                   <option value={3}>3 Questions</option>
                   <option value={5}>5 Questions</option>
                   <option value={10}>10 Questions</option>
-                </select>
+                </Select>
               </div>
 
               <div className="flex flex-col gap-gutter-xs">
@@ -178,7 +181,7 @@ export default function McqGenerator() {
                 >
                   Difficulty Filter
                 </label>
-                <select
+                <Select
                   id="mcq-difficulty-select"
                   value={difficulty}
                   onChange={(e) => {
@@ -186,13 +189,14 @@ export default function McqGenerator() {
                     setAnswers({});
                     setSubmitted(false);
                   }}
-                  className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                  wrapperClassName="w-full"
+                  className="w-full"
                 >
                   <option value="all">Mixed Difficulty</option>
                   <option value="easy">Easy</option>
                   <option value="medium">Medium</option>
                   <option value="hard">Hard</option>
-                </select>
+                </Select>
               </div>
 
               <div className="flex flex-col gap-gutter-sm border-t border-light-outline-variant/40 pt-gutter-md">
