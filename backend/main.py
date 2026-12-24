@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
-
+from api.chat import router as chat_router
 
 # Load backend environment variables
 BASE_DIR = Path(__file__).resolve().parent
@@ -24,7 +24,7 @@ app = FastAPI(
     version="1.0.0"
 )
 app.include_router(documents_router)
-
+app.include_router(chat_router)
 
 # CORS Configuration
 ALLOWED_ORIGINS = [

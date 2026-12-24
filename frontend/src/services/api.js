@@ -12,14 +12,37 @@ export async function apiRequest(endpoint, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...fetchOptions,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...fetchOptions,
+      headers,
+    });
+  } catch (cause) {
+    const error = new Error("Network error. Check your connection and try again.");
+    error.cause = cause;
+    throw error;
+  }
 
   if (!response.ok) {
-    throw new Error(`API request failed: ${response.status}`);
+    let detail = "";
+
+    try {
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        const data = await response.json();
+        detail = data?.detail || data?.message || "";
+      }
+    } catch {
+      // Ignore unreadable error bodies.
+    }
+
+    const error = new Error(detail || `API request failed: ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
+
+  if (response.status === 204) return null;
 
   return response.json();
 }

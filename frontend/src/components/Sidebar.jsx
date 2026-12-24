@@ -91,7 +91,7 @@ export default function Sidebar({ open, onNavigate }) {
       id="sidebar"
       className={`${
         open ? "flex translate-x-0" : "hidden lg:flex"
-      } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between border-r border-light-outline-variant/60 bg-light-surface-container-lowest lg:static lg:z-auto lg:min-h-screen lg:translate-x-0`}
+      } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant/60 bg-light-surface-container-lowest lg:static lg:z-auto lg:h-full lg:translate-x-0`}
     >
       <div>
         <NavLink
