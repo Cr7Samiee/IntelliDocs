@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWorkspace } from "../context/useWorkspace";
+import {
+  getChatTaskSnapshot,
+  subscribeChatTask,
+} from "../services/chatTask";
 import Avatar from "./Avatar";
 import { useToast } from "./useToast";
 
@@ -28,6 +32,12 @@ export default function Topbar({
 
   const [openMenu, setOpenMenu] = useState(null);
   const rightActionsRef = useRef(null);
+  const chatTaskSnapshot = useSyncExternalStore(
+    subscribeChatTask,
+    getChatTaskSnapshot,
+    getChatTaskSnapshot,
+  );
+  const isAiThinking = (chatTaskSnapshot.activeTasks?.length || 0) > 0;
 
   useEffect(() => {
     if (!openMenu) return undefined;
@@ -48,7 +58,7 @@ export default function Topbar({
   }, [openMenu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-lg lg:px-page-margin">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-lg lg:px-page-margin">
       <div className="flex min-w-0 flex-1 items-center gap-gutter-lg">
         <button
           type="button"
@@ -101,6 +111,21 @@ export default function Topbar({
       </div>
 
       <div ref={rightActionsRef} className="relative flex shrink-0 items-center gap-gutter-md">
+        {isAiThinking && (
+          <button
+            type="button"
+            onClick={() => navigate("/chat")}
+            title="AI is generating a response. Open AI Chat."
+            className="inline-flex items-center gap-gutter-xs rounded-full border border-light-primary/40 bg-light-primary/10 px-gutter-sm py-gutter-xs font-label text-label-sm text-light-primary transition-colors duration-state-change hover:bg-light-primary/20"
+          >
+            <span
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">AI thinking</span>
+          </button>
+        )}
+
         <button
           type="button"
           aria-expanded={openMenu === "notifications"}

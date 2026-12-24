@@ -6,7 +6,7 @@ export default function AppLayout({ children, ...topbarProps }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-light-surface">
+    <div className="flex h-dvh max-h-dvh overflow-hidden bg-light-surface">
       {sidebarOpen && (
         <button
           type="button"
@@ -18,7 +18,7 @@ export default function AppLayout({ children, ...topbarProps }) {
 
       <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar
           {...topbarProps}
           onMenuClick={() => setSidebarOpen((current) => !current)}
