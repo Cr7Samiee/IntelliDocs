@@ -1,6 +1,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
+import { apiRequest } from "../services/api";
+import { formatDocumentDate } from "../data/documents";
 import { WorkspaceContext } from "./workspaceContext";
 
 const STORAGE_KEYS = {
@@ -89,6 +91,9 @@ export function WorkspaceProvider({ children }) {
     readStorage(STORAGE_KEYS.documents, []),
   );
 
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState(null);
+
   const [notifications, setNotifications] = useState(() =>
     readStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
   );
@@ -129,6 +134,8 @@ useEffect(() => {
 
   if (!isSignedIn || !clerkUser) {
     setUser({});
+    setDocuments([]);
+    setDocumentsError(null);
 
     try {
       window.localStorage.removeItem(STORAGE_KEYS.user);
@@ -231,7 +238,6 @@ useEffect(() => {
   syncRetry,
 ]);
 
-
   // Persist preferences.
   useEffect(() => {
     try {
@@ -316,6 +322,8 @@ useEffect(() => {
       await clerkSignOut();
     } finally {
       setUser({});
+      setDocuments([]);
+      setDocumentsError(null);
       setProfileSyncedFor(null);
 
       try {
@@ -325,6 +333,53 @@ useEffect(() => {
       }
     }
   }, [clerkSignOut]);
+
+  const fetchDocuments = useCallback(async () => {
+    if (!isSignedIn || !clerkUser) return;
+
+    try {
+      setDocumentsLoading(true);
+      setDocumentsError(null);
+
+      const token = await getToken();
+      if (!token) {
+        throw new Error("Unable to obtain authentication token.");
+      }
+
+      const data = await apiRequest("/dashboard/stats", { token });
+
+      const recentDocuments = data.recent_documents || [];
+
+      const mappedDocuments = recentDocuments.map((doc) => ({
+        id: doc.id,
+        name: doc.filename,
+        type: doc.file_type,
+        createdAt: doc.created_at,
+        date: formatDocumentDate(doc.created_at),
+        status: doc.status ?? "Completed",
+        size: doc.size ?? "—",
+      }));
+
+      setDocuments(mappedDocuments);
+    } catch (error) {
+      setDocumentsError(error.message);
+      console.error("Failed to fetch documents:", error);
+    } finally {
+      setDocumentsLoading(false);
+    }
+  }, [isSignedIn, clerkUser, getToken]);
+
+  // Load documents for the authenticated user from the backend.
+  // Clears documents when the Clerk user changes to preserve account isolation.
+  useEffect(() => {
+    if (profileSyncedFor && profileSyncedFor !== "signed-out") {
+      setDocuments([]);
+      void fetchDocuments();
+    } else if (profileSyncedFor === "signed-out" || profileSyncedFor === null) {
+      setDocuments([]);
+      setDocumentsError(null);
+    }
+  }, [profileSyncedFor, fetchDocuments]);
 
   const uploadDocuments = useCallback(
     (fileList) => {
@@ -444,7 +499,10 @@ useEffect(() => {
       toggleTheme,
       signOut,
       documents,
+      documentsLoading,
+      documentsError,
       uploadDocuments,
+      fetchDocuments,
       renameDocument,
       deleteDocument,
       retryDocument,
@@ -466,7 +524,10 @@ useEffect(() => {
       toggleTheme,
       signOut,
       documents,
+      documentsLoading,
+      documentsError,
       uploadDocuments,
+      fetchDocuments,
       renameDocument,
       deleteDocument,
       retryDocument,

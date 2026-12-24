@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import Avatar from "../components/Avatar";
+import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 
@@ -341,18 +342,20 @@ export default function Settings() {
                   >
                     Default My Documents Layout
                   </label>
-                  <select
+                  <Select
                     id="default-doc-view"
+                    size="md"
                     value={preferences.defaultDocView}
                     onChange={(e) => {
                       updatePreferences({ defaultDocView: e.target.value });
                       showToast(`Default library view set to ${e.target.value}.`);
                     }}
-                    className={`${inputClass} max-w-xs`}
+                    wrapperClassName="w-full max-w-xs"
+                    className="w-full"
                   >
                     <option value="grid">Grid View</option>
                     <option value="list">List View</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant/40 pt-gutter-md">
@@ -382,72 +385,80 @@ export default function Settings() {
                     <label htmlFor="ai-style" className="font-label text-label-md text-light-on-surface">
                       Answer Verbosity
                     </label>
-                    <select
+                    <Select
                       id="ai-style"
+                      size="md"
                       value={preferences.ai.responseStyle}
                       onChange={(e) =>
                         updatePreferences({ ai: { responseStyle: e.target.value } })
                       }
-                      className={inputClass}
+                      wrapperClassName="w-full"
+                      className="w-full"
                     >
                       <option value="concise">Concise (Direct &amp; brief)</option>
                       <option value="balanced">Balanced (Recommended)</option>
                       <option value="detailed">Detailed (In-depth explanations)</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex flex-col gap-gutter-xs">
                     <label htmlFor="ai-topk" className="font-label text-label-md text-light-on-surface">
                       Retrieved Chunks (Top-K)
                     </label>
-                    <select
+                    <Select
                       id="ai-topk"
+                      size="md"
                       value={preferences.ai.topK}
                       onChange={(e) =>
                         updatePreferences({ ai: { topK: Number(e.target.value) } })
                       }
-                      className={inputClass}
+                      wrapperClassName="w-full"
+                      className="w-full"
                     >
                       <option value={3}>3 chunks (Fastest)</option>
                       <option value={5}>5 chunks (Balanced)</option>
                       <option value={8}>8 chunks (Broad context)</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex flex-col gap-gutter-xs">
                     <label htmlFor="summary-format" className="font-label text-label-md text-light-on-surface">
                       Default Summary Format
                     </label>
-                    <select
+                    <Select
                       id="summary-format"
+                      size="md"
                       value={preferences.ai.defaultSummaryFormat}
                       onChange={(e) =>
                         updatePreferences({ ai: { defaultSummaryFormat: e.target.value } })
                       }
-                      className={inputClass}
+                      wrapperClassName="w-full"
+                      className="w-full"
                     >
                       <option value="executive">Executive Overview</option>
                       <option value="bullets">Key Takeaways</option>
                       <option value="detailed">Section-by-Section</option>
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex flex-col gap-gutter-xs">
                     <label htmlFor="mcq-count" className="font-label text-label-md text-light-on-surface">
                       Default MCQ Question Count
                     </label>
-                    <select
+                    <Select
                       id="mcq-count"
+                      size="md"
                       value={preferences.ai.defaultMcqCount}
                       onChange={(e) =>
                         updatePreferences({ ai: { defaultMcqCount: Number(e.target.value) } })
                       }
-                      className={inputClass}
+                      wrapperClassName="w-full"
+                      className="w-full"
                     >
                       <option value={3}>3 questions</option>
                       <option value={5}>5 questions</option>
                       <option value={10}>10 questions</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
+import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 
@@ -34,6 +35,8 @@ export default function AiChat() {
   const visibleChats = chats.filter((chat) =>
     `${chat.title} ${chat.meta}`.toLowerCase().includes(query),
   );
+  const pinnedChats = visibleChats.filter((chat) => chat.pinned);
+  const recentChats = visibleChats.filter((chat) => !chat.pinned);
 
   function startNewConversation() {
     setSelectedChatId(null);
@@ -55,6 +58,85 @@ export default function AiChat() {
       setSelectedChatId(null);
     }
     showToast("Conversation deleted.");
+  }
+
+  function togglePin(event, chat) {
+    event.stopPropagation();
+    const nextPinned = !chat.pinned;
+    setChats((prev) =>
+      prev.map((item) =>
+        item.id === chat.id ? { ...item, pinned: nextPinned } : item,
+      ),
+    );
+    showToast(
+      nextPinned ? `Pinned "${chat.title}".` : `Unpinned "${chat.title}".`,
+    );
+  }
+
+  function renderChatItem(chat) {
+    const isActive = chat.id === selectedChatId;
+    const isPinned = Boolean(chat.pinned);
+
+    return (
+      <div
+        key={chat.id}
+        className={`group flex items-center justify-between gap-gutter-xs rounded p-gutter-sm transition-colors duration-state-change ${
+          isActive
+            ? "border border-light-primary/30 bg-light-surface-container-low"
+            : "hover:bg-light-surface-container-low/60"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => loadConversation(chat)}
+          className="flex min-w-0 flex-1 flex-col gap-gutter-xs text-left"
+        >
+          <span
+            className={`truncate font-title text-title-sm ${
+              isActive ? "text-light-primary" : "text-light-on-surface"
+            }`}
+          >
+            {chat.title}
+          </span>
+          <span className="truncate font-body text-body-sm text-light-on-surface-variant">
+            {chat.meta}
+          </span>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-gutter-xs">
+          <button
+            type="button"
+            onClick={(event) => togglePin(event, chat)}
+            aria-label={isPinned ? `Unpin conversation ${chat.title}` : `Pin conversation ${chat.title}`}
+            aria-pressed={isPinned}
+            title={isPinned ? "Unpin conversation" : "Pin conversation"}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded transition-colors duration-state-change ${
+              isPinned
+                ? "text-light-primary hover:bg-light-primary/10"
+                : "text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface"
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-title-md"
+              style={isPinned ? { fontVariationSettings: "'FILL' 1" } : undefined}
+              aria-hidden="true"
+            >
+              push_pin
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={(event) => deleteConversation(event, chat.id)}
+            aria-label={`Delete conversation ${chat.title}`}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-light-on-surface-variant opacity-0 transition-opacity hover:bg-light-error-container/50 hover:text-light-error group-hover:opacity-100 focus:opacity-100"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              delete
+            </span>
+          </button>
+        </div>
+      </div>
+    );
   }
 
   function fillChat(text) {
@@ -95,6 +177,7 @@ export default function AiChat() {
         title: trimmed.length > 36 ? `${trimmed.slice(0, 36)}...` : trimmed,
         documentId: documentContext,
         meta: "Just now",
+        pinned: false,
         messages: newMessages,
       };
       setChats((prev) => [newChat, ...prev]);
@@ -127,56 +210,30 @@ export default function AiChat() {
             <span className="font-label text-label-lg">New Conversation</span>
           </button>
 
-          <div className="flex flex-col gap-gutter-xs">
-            <span className="px-gutter-sm font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
-              Recent Chats
-            </span>
+          <div className="flex flex-col gap-gutter-md">
+            {pinnedChats.length > 0 && (
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="px-gutter-sm font-label text-label-sm uppercase tracking-wider text-light-primary">
+                  Pinned Chats
+                </span>
+                {pinnedChats.map(renderChatItem)}
+              </div>
+            )}
 
-            {visibleChats.map((chat) => {
-              const isActive = chat.id === selectedChatId;
-              return (
-                <div
-                  key={chat.id}
-                  className={`group flex items-center justify-between gap-gutter-xs rounded p-gutter-sm transition-colors duration-state-change ${
-                    isActive
-                      ? "border border-light-primary/30 bg-light-surface-container-low"
-                      : "hover:bg-light-surface-container-low/60"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => loadConversation(chat)}
-                    className="flex min-w-0 flex-1 flex-col gap-gutter-xs text-left"
-                  >
-                    <span
-                      className={`truncate font-title text-title-sm ${
-                        isActive ? "text-light-primary" : "text-light-on-surface"
-                      }`}
-                    >
-                      {chat.title}
-                    </span>
-                    <span className="truncate font-body text-body-sm text-light-on-surface-variant">
-                      {chat.meta}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => deleteConversation(event, chat.id)}
-                    aria-label={`Delete conversation ${chat.title}`}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-light-on-surface-variant opacity-0 transition-opacity hover:bg-light-error-container/50 hover:text-light-error group-hover:opacity-100 focus:opacity-100"
-                  >
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                      delete
-                    </span>
-                  </button>
-                </div>
-              );
-            })}
+            {(recentChats.length > 0 || visibleChats.length === 0) && (
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="px-gutter-sm font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
+                  Recent Chats
+                </span>
 
-            {visibleChats.length === 0 && (
-              <p className="px-gutter-sm py-gutter-md font-body text-body-sm text-light-on-surface-variant">
-                {search ? `No conversations match “${search}”.` : "No conversations yet."}
-              </p>
+                {recentChats.map(renderChatItem)}
+
+                {visibleChats.length === 0 && (
+                  <p className="px-gutter-sm py-gutter-md font-body text-body-sm text-light-on-surface-variant">
+                    {search ? `No conversations match “${search}”.` : "No conversations yet."}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </aside>
@@ -186,16 +243,42 @@ export default function AiChat() {
           className="flex flex-col justify-between overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-lg py-gutter-sm">
-            <div className="flex items-center gap-gutter-sm">
+            <div className="flex min-w-0 items-center gap-gutter-sm">
               <span
                 className="material-symbols-outlined text-title-lg text-light-primary"
                 aria-hidden="true"
               >
                 chat_spark
               </span>
-              <h1 className="font-title text-title-md text-light-on-surface">
+              <h1 className="truncate font-title text-title-md text-light-on-surface">
                 {selectedChat?.title ?? "New Conversation"}
               </h1>
+              {selectedChat && (
+                <button
+                  type="button"
+                  onClick={(event) => togglePin(event, selectedChat)}
+                  aria-pressed={Boolean(selectedChat.pinned)}
+                  title={selectedChat.pinned ? "Unpin conversation" : "Pin conversation"}
+                  className={`inline-flex shrink-0 items-center gap-gutter-xs rounded border px-gutter-sm py-gutter-xs font-label text-label-sm transition-colors duration-state-change ${
+                    selectedChat.pinned
+                      ? "border-light-primary/40 bg-light-primary/10 text-light-primary"
+                      : "border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-on-surface"
+                  }`}
+                >
+                  <span
+                    className="material-symbols-outlined text-title-sm"
+                    style={
+                      selectedChat.pinned
+                        ? { fontVariationSettings: "'FILL' 1" }
+                        : undefined
+                    }
+                    aria-hidden="true"
+                  >
+                    push_pin
+                  </span>
+                  {selectedChat.pinned ? "Pinned" : "Pin"}
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-gutter-sm">
@@ -205,11 +288,11 @@ export default function AiChat() {
               >
                 Context:
               </label>
-              <select
+              <Select
                 id="doc-selector"
                 value={documentContext}
                 onChange={(event) => setDocumentContext(event.target.value)}
-                className="rounded border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-md py-gutter-xs text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                className="max-w-[260px]"
               >
                 <option value="all">All Indexed Documents ({indexedDocs.length})</option>
                 {indexedDocs.map((doc) => (
@@ -217,7 +300,7 @@ export default function AiChat() {
                     {doc.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

@@ -129,6 +129,11 @@
   [hidden] {
     display: none !important;
   }
+
+  select option {
+    background-color: rgb(var(--color-surface-container-lowest));
+    color: rgb(var(--color-on-surface));
+  }
 }
 
 @layer utilities {

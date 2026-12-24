@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
+import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { getSummaryForDocument } from "../data/aiContent";
@@ -156,18 +157,19 @@ export default function Summaries() {
                 >
                   Source Document
                 </label>
-                <select
+                <Select
                   id="summary-doc-select"
                   value={activeDoc.id}
                   onChange={(e) => setSelectedDocId(e.target.value)}
-                  className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                  wrapperClassName="w-full"
+                  className="w-full"
                 >
                   {indexedDocuments.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="flex flex-col gap-gutter-xs">
