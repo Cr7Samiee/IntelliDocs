@@ -296,11 +296,11 @@ export default function Dashboard() {
 
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                1,847
+                0
               </p>
 
-              <span className="font-label text-label-md text-success">
-                +14% vs last mo
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                No queries yet
               </span>
             </div>
           </article>
@@ -324,23 +324,23 @@ export default function Dashboard() {
             <div className="flex flex-col gap-gutter-sm">
               <div className="flex items-baseline justify-between gap-gutter-sm">
                 <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                  1.8 GB
+                  0 B
                 </p>
 
                 <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                  of 5.0 GB (36%)
+                  of 0 B (0%)
                 </span>
               </div>
 
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
                 role="progressbar"
-                aria-valuenow={36}
+                aria-valuenow={0}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-label="Storage used: 36%"
+                aria-label="Storage used: 0%"
               >
-                <div className="h-full w-[36%] rounded-full bg-light-primary" />
+                <div className="h-full w-[0%] rounded-full bg-light-primary" />
               </div>
             </div>
           </article>

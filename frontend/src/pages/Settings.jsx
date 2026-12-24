@@ -119,10 +119,10 @@ export default function Settings() {
   function handleResetWorkspace() {
     resetWorkspace();
     setConfirmReset(false);
-    setName("Elena Vance");
-    setEmail("elena@intellidocs.ai");
-    setRole("AI Research Lead");
-    showToast("Workspace settings and demo data restored.");
+    setName("");
+    setEmail("");
+    setRole("");
+    showToast("Workspace settings and data cleared.");
   }
 
   return (
@@ -258,11 +258,11 @@ export default function Settings() {
                   </div>
                   <div className="flex flex-col gap-gutter-xs">
                     <div className="flex justify-between font-body text-body-sm text-light-on-surface-variant">
-                      <span>1.8 GB used</span>
-                      <span>5.0 GB total (36%)</span>
+                      <span>0 B used</span>
+                      <span>0 B total (0%)</span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container">
-                      <div className="h-full w-[36%] rounded-full bg-light-primary" />
+                      <div className="h-full w-[0%] rounded-full bg-light-primary" />
                     </div>
                   </div>
                 </div>

@@ -9,15 +9,6 @@ import { FILE_ICONS } from "../data/documents";
 const toolbarButton =
   "inline-flex h-8 w-8 items-center justify-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-on-surface";
 
-const FALLBACK_DOCUMENT = {
-  id: "enterprise-rag-architecture",
-  name: "Enterprise_RAG_Architecture_v2.pdf",
-  type: "PDF",
-  size: "4.2 MB",
-  date: "Dec 12, 2026",
-  status: "Completed",
-};
-
 function SourceButton({ icon, label, onClick }) {
   return (
     <button
@@ -33,31 +24,6 @@ function SourceButton({ icon, label, onClick }) {
   );
 }
 
-const INITIAL_WORKSPACE_MESSAGES = [
-  {
-    id: "ws-user-1",
-    role: "user",
-    text: "How does supervised learning improve retrieval in this paper?",
-  },
-  {
-    id: "ws-assistant-1",
-    role: "assistant",
-    text: "“Supervised learning is a machine learning approach where models learn from labeled training data.” In this pipeline, paired query-passage examples fine-tune the bi-encoder so semantically related chunks cluster closer in cosine space, boosting top-5 recall by 18.4%.",
-    citation: { targetId: "section-2-1", pageNumber: 4, icon: "menu_book", label: "Source: Page 4, Section 2.1" },
-  },
-  {
-    id: "ws-user-2",
-    role: "user",
-    text: "Which chunking strategy achieved the highest recall?",
-  },
-  {
-    id: "ws-assistant-2",
-    role: "assistant",
-    text: "Semantic chunking with a 15% overlap achieved 92.6% Recall@5 at 29 ms latency, outperforming fixed 512-token windows (81.2%).",
-    citation: { targetId: "table-2-1", pageNumber: 4, icon: "table_chart", label: "Source: Page 4, Table 2.1" },
-  },
-];
-
 export default function DocumentWorkspace() {
   const { documentId } = useParams();
   const navigate = useNavigate();
@@ -65,10 +31,7 @@ export default function DocumentWorkspace() {
   const { documents, preferences } = useWorkspace();
 
   const document = useMemo(
-    () =>
-      documents.find((item) => item.id === documentId) ??
-      documents[0] ??
-      FALLBACK_DOCUMENT,
+    () => documents.find((item) => item.id === documentId) ?? null,
     [documents, documentId],
   );
 
@@ -76,7 +39,7 @@ export default function DocumentWorkspace() {
   const [currentZoom, setCurrentZoom] = useState(100);
   const [assistantTab, setAssistantTab] = useState("chat");
   const [question, setQuestion] = useState("");
-  const [messages, setMessages] = useState(INITIAL_WORKSPACE_MESSAGES);
+  const [messages, setMessages] = useState([]);
   const [highlighted, setHighlighted] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizChecked, setQuizChecked] = useState(false);
@@ -120,25 +83,9 @@ export default function DocumentWorkspace() {
     const trimmed = question.trim();
     if (!trimmed) return;
 
-    const replyText =
-      preferences.ai.responseStyle === "concise"
-        ? `Based on ${document.name} (Page ${currentPage}), semantic chunking paired with pgvector top-${preferences.ai.topK} similarity search surfaces the most grounded context for "${trimmed}".`
-        : `From ${document.name} (Page ${currentPage}): Retrieving the top ${preferences.ai.topK} chunks indicates that dense bi-encoder embeddings stored in pgvector preserve technical terminology and section structure when answering "${trimmed}".`;
-
     setMessages((prev) => [
       ...prev,
       { id: `ws-user-${Date.now()}`, role: "user", text: trimmed },
-      {
-        id: `ws-assistant-${Date.now() + 1}`,
-        role: "assistant",
-        text: replyText,
-        citation: {
-          targetId: "section-2-1",
-          pageNumber: 4,
-          icon: "menu_book",
-          label: "Source: Page 4, Section 2.1",
-        },
-      },
     ]);
     setQuestion("");
   }

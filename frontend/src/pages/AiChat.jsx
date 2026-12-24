@@ -76,33 +76,8 @@ export default function AiChat() {
     const trimmed = input.trim();
     if (!trimmed) return;
 
-    const targetDoc = indexedDocs.find((doc) => doc.id === documentContext);
-    const contextLabel =
-      documentContext === "all"
-        ? `all ${indexedDocs.length} indexed documents`
-        : (targetDoc?.name ?? "selected document");
-
-    const assistantReply =
-      preferences.ai.responseStyle === "concise"
-        ? `Grounded summary from ${contextLabel} (top-${preferences.ai.topK} chunks): ${trimmed} maps directly to the indexed methodology and benchmark sections.`
-        : `Searching top-${preferences.ai.topK} semantic chunks across ${contextLabel}. Based on the indexed sections, "${trimmed}" connects directly to the retrieval pipeline, chunk overlap parameters, and verified source passages.`;
-
     const newMessages = [
       { id: `user-${Date.now()}`, role: "user", text: trimmed },
-      {
-        id: `assistant-${Date.now() + 1}`,
-        role: "assistant",
-        text: assistantReply,
-        sources: targetDoc
-          ? [
-              {
-                icon: "menu_book",
-                label: `Source: ${targetDoc.name}`,
-                to: `/workspace/${targetDoc.id}`,
-              },
-            ]
-          : [],
-      },
     ];
 
     if (selectedChat) {
@@ -119,7 +94,7 @@ export default function AiChat() {
         id: newChatId,
         title: trimmed.length > 36 ? `${trimmed.slice(0, 36)}...` : trimmed,
         documentId: documentContext,
-        meta: `${targetDoc?.name ?? "All Documents"} · Just now`,
+        meta: "Just now",
         messages: newMessages,
       };
       setChats((prev) => [newChat, ...prev]);
