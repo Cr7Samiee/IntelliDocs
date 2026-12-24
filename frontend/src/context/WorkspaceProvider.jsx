@@ -1,8 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
-import { DOCUMENTS } from "../data/documents";
-import { USER } from "../data/user";
 import { WorkspaceContext } from "./workspaceContext";
 
 const STORAGE_KEYS = {
@@ -13,10 +11,7 @@ const STORAGE_KEYS = {
   chats: "intellidocs_chats",
 };
 
-const DEFAULT_USER = {
-  ...USER,
-  role: "AI Research Lead",
-};
+const DEFAULT_USER = {};
 
 const DEFAULT_PREFERENCES = {
   theme: "light",
@@ -36,146 +31,9 @@ const DEFAULT_PREFERENCES = {
   },
 };
 
-const INITIAL_NOTIFICATIONS = [
-  {
-    id: "notif-1",
-    title: "Document indexed successfully",
-    description:
-      "Enterprise_RAG_Architecture_v2.pdf is ready for Q&A and summarization.",
-    time: "12m ago",
-    read: false,
-    link: "/workspace/enterprise-rag-architecture",
-    type: "success",
-  },
-  {
-    id: "notif-2",
-    title: "OCR failed on legacy archive",
-    description:
-      "Scanned_Legacy_Archive_1998.pdf needs a retry from My Documents.",
-    time: "2h ago",
-    read: false,
-    link: "/documents",
-    type: "error",
-  },
-  {
-    id: "notif-3",
-    title: "Embedding pipeline at 68%",
-    description:
-      "API_Security_Compliance_2026.pdf is currently being chunked.",
-    time: "3h ago",
-    read: false,
-    link: "/documents",
-    type: "info",
-  },
-];
+const INITIAL_NOTIFICATIONS = [];
 
-const INITIAL_CHATS = [
-  {
-    id: "rag-chunking",
-    title: "RAG Chunking & Embeddings",
-    documentId: "enterprise-rag-architecture",
-    meta: "Enterprise_RAG_Architecture_v2.pdf · Today",
-    messages: [
-      {
-        id: "user-1",
-        role: "user",
-        text: "Explain the main concepts in Section 2 and how pgvector is used.",
-      },
-      {
-        id: "assistant-1",
-        role: "assistant",
-        text: "Section 2 outlines a two-stage RAG pipeline: first, documents are split into semantic chunks with a 15% overlap and embedded into dense vectors stored in Supabase PostgreSQL via pgvector. Second, supervised fine-tuning on query-passage pairs aligns the bi-encoder in cosine space, raising Recall@5 to 92.6%.",
-        sources: [
-          {
-            icon: "menu_book",
-            label: "Source: Page 4, Section 2.1",
-            to: "/workspace/enterprise-rag-architecture",
-          },
-          {
-            icon: "table_chart",
-            label: "Source: Page 4, Table 2.1",
-            to: "/workspace/enterprise-rag-architecture",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "q4-pain-points",
-    title: "Q4 Customer Pain Points",
-    documentId: "q4-customer-research",
-    meta: "Q4_Customer_Research_Synthesis.docx · Dec 11",
-    messages: [
-      {
-        id: "user-q4-1",
-        role: "user",
-        text: "What were the top three friction points reported by enterprise teams?",
-      },
-      {
-        id: "assistant-q4-1",
-        role: "assistant",
-        text: "Across 34 customer interviews, teams highlighted: (1) slow manual search across compliance PDFs, (2) lack of verifiable page-level citations in generic chatbots, and (3) inconsistent onboarding docs across engineering squads.",
-        sources: [
-          {
-            icon: "article",
-            label: "Source: Q4_Customer_Research_Synthesis.docx",
-            to: "/workspace/q4-customer-research",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "clinical-methodology",
-    title: "Clinical Trial Methodology",
-    documentId: "clinical-trial-summary",
-    meta: "Clinical_Trial_Summary_Notes.txt · Dec 08",
-    messages: [
-      {
-        id: "user-clin-1",
-        role: "user",
-        text: "Summarize the cohort inclusion criteria and primary endpoints.",
-      },
-      {
-        id: "assistant-clin-1",
-        role: "assistant",
-        text: "The Phase II trial enrolled 240 adult participants randomized 1:1 across 12 weeks, measuring primary biomarker stabilization at week 8 alongside secondary safety and adherence metrics.",
-        sources: [
-          {
-            icon: "notes",
-            label: "Source: Clinical_Trial_Summary_Notes.txt",
-            to: "/workspace/clinical-trial-summary",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "onboarding-checklist",
-    title: "Engineering Onboarding Checklist",
-    documentId: "onboarding-knowledge-base",
-    meta: "Onboarding_Knowledge_Base.md · Dec 05",
-    messages: [
-      {
-        id: "user-onb-1",
-        role: "user",
-        text: "What environment variables are required for local development?",
-      },
-      {
-        id: "assistant-onb-1",
-        role: "assistant",
-        text: "Local setup requires configuring VITE_API_URL for the React frontend, plus Supabase auth keys and Gemini API credentials in the FastAPI backend service.",
-        sources: [
-          {
-            icon: "markdown",
-            label: "Source: Onboarding_Knowledge_Base.md",
-            to: "/workspace/onboarding-knowledge-base",
-          },
-        ],
-      },
-    ],
-  },
-];
+const INITIAL_CHATS = [];
 
 function readStorage(key, fallback) {
   try {
@@ -228,7 +86,7 @@ export function WorkspaceProvider({ children }) {
   });
 
   const [documents, setDocuments] = useState(() =>
-    readStorage(STORAGE_KEYS.documents, DOCUMENTS),
+    readStorage(STORAGE_KEYS.documents, []),
   );
 
   const [notifications, setNotifications] = useState(() =>
@@ -431,12 +289,6 @@ useEffect(() => {
     [],
   );
 
-  const scheduleTimer = useCallback((fn, delayMs) => {
-    const id = window.setTimeout(fn, delayMs);
-    timersRef.current.push(id);
-    return id;
-  }, []);
-
   const updateUser = useCallback((patch) => {
     setUser((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -474,61 +326,6 @@ useEffect(() => {
     }
   }, [clerkSignOut]);
 
-  const simulateProcessing = useCallback(
-    (docId, docName, startStatus = "Processing") => {
-      if (startStatus === "Uploading") {
-        scheduleTimer(() => {
-          setDocuments((prev) =>
-            prev.map((doc) =>
-              doc.id === docId
-                ? { ...doc, status: "Processing", progress: 45 }
-                : doc,
-            ),
-          );
-        }, 900);
-      }
-
-      scheduleTimer(() => {
-        setDocuments((prev) =>
-          prev.map((doc) =>
-            doc.id === docId
-              ? { ...doc, status: "Processing", progress: 85 }
-              : doc,
-          ),
-        );
-      }, 1700);
-
-      scheduleTimer(() => {
-        setDocuments((prev) =>
-          prev.map((doc) =>
-            doc.id === docId
-              ? {
-                  ...doc,
-                  status: "Completed",
-                  progress: null,
-                  date: "Just now",
-                }
-              : doc,
-          ),
-        );
-
-        setNotifications((prev) => [
-          {
-            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            title: "Document indexed successfully",
-            description: `${docName} is ready for Q&A, summaries, and MCQs.`,
-            time: "Just now",
-            read: false,
-            link: `/workspace/${docId}`,
-            type: "success",
-          },
-          ...prev,
-        ]);
-      }, 2600);
-    },
-    [scheduleTimer],
-  );
-
   const uploadDocuments = useCallback(
     (fileList) => {
       const files = Array.from(fileList ?? []);
@@ -553,13 +350,9 @@ useEffect(() => {
 
       setDocuments((prev) => [...created, ...prev]);
 
-      created.forEach((doc) =>
-        simulateProcessing(doc.id, doc.name, "Uploading"),
-      );
-
       return created;
     },
-    [simulateProcessing],
+    [],
   );
 
   const renameDocument = useCallback((id, nextName) => {
@@ -579,9 +372,6 @@ useEffect(() => {
 
   const retryDocument = useCallback(
     (id) => {
-      const target = documents.find((doc) => doc.id === id);
-      if (!target) return;
-
       setDocuments((prev) =>
         prev.map((doc) =>
           doc.id === id
@@ -589,17 +379,12 @@ useEffect(() => {
             : doc,
         ),
       );
-
-      simulateProcessing(id, target.name, "Processing");
     },
-    [documents, simulateProcessing],
+    [],
   );
 
   const reindexDocument = useCallback(
     (id) => {
-      const target = documents.find((doc) => doc.id === id);
-      if (!target) return;
-
       setDocuments((prev) =>
         prev.map((doc) =>
           doc.id === id
@@ -607,10 +392,8 @@ useEffect(() => {
             : doc,
         ),
       );
-
-      simulateProcessing(id, target.name, "Processing");
     },
-    [documents, simulateProcessing],
+    [],
   );
 
   const markNotificationRead = useCallback((id) => {
@@ -632,11 +415,11 @@ useEffect(() => {
   }, []);
 
   const resetWorkspace = useCallback(() => {
-    setUser(DEFAULT_USER);
+    setUser({});
     setPreferences(DEFAULT_PREFERENCES);
-    setDocuments(DOCUMENTS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setChats(INITIAL_CHATS);
+    setDocuments([]);
+    setNotifications([]);
+    setChats([]);
 
     Object.values(STORAGE_KEYS).forEach((key) => {
       try {
