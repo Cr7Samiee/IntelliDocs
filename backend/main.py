@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import httpx
+from api.documents import router as documents_router
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,6 +23,7 @@ app = FastAPI(
     description="An AI-powered document assistant.",
     version="1.0.0"
 )
+app.include_router(documents_router)
 
 
 # CORS Configuration

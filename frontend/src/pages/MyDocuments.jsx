@@ -19,7 +19,7 @@ export default function MyDocuments() {
     retryDocument,
     reindexDocument,
   } = useWorkspace();
-
+const [actionLoading, setActionLoading] = useState(false);
   const uploadInputRef = useRef(null);
   const menuContainerRef = useRef(null);
   const [search, setSearch] = useState("");
@@ -58,12 +58,28 @@ export default function MyDocuments() {
     return matchesQuery && matchesType && matchesStatus;
   });
 
-  function handleFiles(fileList) {
-    const added = uploadDocuments(fileList);
-    if (added.length === 0) return;
-    const label = added.length === 1 ? added[0].name : `${added.length} documents`;
-    showToast(`Uploading ${label} into workspace...`);
+  async function handleFiles(fileList) {
+  const files = Array.from(fileList ?? []);
+
+  if (files.length === 0) return;
+
+  try {
+    setActionLoading(true);
+
+    showToast(
+      `Uploading ${files.length === 1 ? files[0].name : `${files.length} documents`}...`,
+    );
+
+    await uploadDocuments(files);
+
+    showToast("Documents uploaded and processed successfully.");
+  } catch (error) {
+    console.error("Upload failed:", error);
+    showToast(error.message || "Document upload failed.");
+  } finally {
+    setActionLoading(false);
   }
+}
 
   function handleFileSelected(event) {
     handleFiles(event.target.files);
@@ -76,13 +92,26 @@ export default function MyDocuments() {
     handleFiles(event.dataTransfer.files);
   }
 
-  function submitRename(event, docId) {
-    event.preventDefault();
-    if (!renameValue.trim()) return;
-    renameDocument(docId, renameValue);
+  async function submitRename(event, docId) {
+  event.preventDefault();
+
+  if (!renameValue.trim()) return;
+
+  try {
+    setActionLoading(true);
+
+    await renameDocument(docId, renameValue);
+
     setRenamingDocId(null);
-    showToast("Document renamed.");
+    setRenameValue("");
+
+    showToast("Document renamed successfully.");
+  } catch (error) {
+    showToast(error.message || "Rename failed.");
+  } finally {
+    setActionLoading(false);
   }
+}
 
   const gridClass =
     view === "grid"
@@ -355,11 +384,15 @@ export default function MyDocuments() {
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => {
-                            setOpenMenuDocId(null);
-                            reindexDocument(document.id);
-                            showToast(`Re-indexing ${document.name}...`);
-                          }}
+                              onClick={async () => {
+                              setOpenMenuDocId(null);
+                              try {
+                             await reindexDocument(document.id);
+                              showToast(`${document.name} reindexed successfully.`);
+                             } catch (error) {
+                             showToast(error.message || "Reindex failed.");
+                               }
+                                }}
                           className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
                         >
                           <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -384,11 +417,20 @@ export default function MyDocuments() {
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => {
-                            setOpenMenuDocId(null);
-                            deleteDocument(document.id);
-                            showToast(`Deleted ${document.name}.`);
-                          }}
+                          onClick={async () => {
+                          setOpenMenuDocId(null);
+
+                           if (!window.confirm(`Delete "${document.name}" permanently?`)) {
+                           return;
+                              }
+
+                              try {
+                               await deleteDocument(document.id);
+                                showToast(`${document.name} deleted successfully.`);
+                              } catch (error) {
+                              showToast(error.message || "Document deletion failed.");
+                               }
+                                 }}
                           className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-error hover:bg-light-error-container/40"
                         >
                           <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -443,10 +485,14 @@ export default function MyDocuments() {
                       <StatusBadge variant="error" label="Failed" />
                       <button
                         type="button"
-                        onClick={() => {
-                          retryDocument(document.id);
-                          showToast(`Retrying OCR & indexing for ${document.name}...`);
-                        }}
+                        onClick={async () => {
+                         try {
+                          await retryDocument(document.id);
+                          showToast(`${document.name} reindexed successfully.`);
+                         } catch (error) {
+                          showToast(error.message || "Retry failed.");
+                           }
+                             }}
                         className="inline-flex items-center gap-gutter-xs rounded bg-light-surface-container-low px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-variant"
                       >
                         <span className="font-label text-label-md">Retry</span>
