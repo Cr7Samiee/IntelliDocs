@@ -1,6 +1,12 @@
 import re
 
 from rag.llm import get_llm
+from rag.models import (
+    DEFAULT_MODEL_ID,
+    ModelError,
+    ModelGenerationError,
+    validate_model_id,
+)
 
 
 CODE_BLOCK_RE = re.compile(r"```[^\n`]*\n.*?```", re.DOTALL)
@@ -79,17 +85,29 @@ def clean_answer_text(raw_answer) -> str:
     return "\n\n".join(parts).strip()
 
 
-def generate_answer(question: str, context: str) -> str:
+def generate_answer(
+    question: str,
+    context: str,
+    model_id: str = DEFAULT_MODEL_ID,
+) -> str:
     """
-    Generate an answer using the user's question
-    and retrieved document context.
+    Generate an answer using the user's question, retrieved document
+    context, and the selected approved Ollama model.
     """
-
-    llm = get_llm()
+    validated_model_id = validate_model_id(model_id)
+    llm = get_llm(validated_model_id)
 
     prompt = build_answer_prompt(question=question, context=context)
 
-    response = llm.invoke(prompt)
+    try:
+        response = llm.invoke(prompt)
+    except ModelError:
+        raise
+    except Exception as error:
+        raise ModelGenerationError(
+            "The selected AI model failed to generate a response. "
+            "Please try again."
+        ) from error
 
     raw_answer = str(response.content or "")
     return clean_answer_text(raw_answer) or raw_answer.strip()

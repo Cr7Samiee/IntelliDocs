@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
 import { apiRequest } from "../services/api";
+import {
+  DEFAULT_AI_MODEL_ID,
+  fetchAiModels,
+  saveAiModelPreference,
+} from "../services/models";
 import { formatDocumentDate } from "../data/documents";
 import { WorkspaceContext } from "./workspaceContext";
 
@@ -105,6 +110,15 @@ export function WorkspaceProvider({ children }) {
 
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(null);
+
+  const [aiModels, setAiModels] = useState([]);
+  const [aiModelsLoading, setAiModelsLoading] = useState(false);
+  const [aiModelsError, setAiModelsError] = useState(null);
+  const [userDefaultAiModel, setUserDefaultAiModel] = useState(
+    DEFAULT_AI_MODEL_ID,
+  );
+  const [ollamaAvailable, setOllamaAvailable] = useState(null);
+  const [ollamaError, setOllamaError] = useState(null);
 
   const [notifications, setNotifications] = useState(() =>
     readStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS),
@@ -341,6 +355,78 @@ export function WorkspaceProvider({ children }) {
   }, [getToken]);
 
   // ==============================
+  // AI MODELS & PREFERENCES
+  // ==============================
+
+  const refreshAiModels = useCallback(async () => {
+    if (!isSignedIn || !clerkUser) {
+      setAiModels([]);
+      setAiModelsLoading(false);
+      setAiModelsError(null);
+      setUserDefaultAiModel(DEFAULT_AI_MODEL_ID);
+      setOllamaAvailable(null);
+      setOllamaError(null);
+      return null;
+    }
+
+    try {
+      setAiModelsLoading(true);
+      setAiModelsError(null);
+
+      const token = await getAuthToken();
+      const result = await fetchAiModels(token);
+      const models = Array.isArray(result?.models)
+        ? result.models
+        : [];
+
+      setAiModels(models);
+      setUserDefaultAiModel(
+        result?.user_default_model || DEFAULT_AI_MODEL_ID,
+      );
+      setOllamaAvailable(result?.ollama_available !== false);
+      setOllamaError(result?.ollama_error || null);
+
+      return result;
+    } catch (error) {
+      setAiModelsError(
+        error.message || "Unable to load AI models.",
+      );
+      console.error("Failed to fetch AI models:", error);
+      throw error;
+    } finally {
+      setAiModelsLoading(false);
+    }
+  }, [isSignedIn, clerkUser, getAuthToken]);
+
+  const saveDefaultAiModel = useCallback(
+    async (modelId) => {
+      const token = await getAuthToken();
+      const result = await saveAiModelPreference(token, modelId);
+      const models = Array.isArray(result?.models)
+        ? result.models
+        : [];
+
+      if (models.length > 0) {
+        setAiModels(models);
+      }
+
+      setUserDefaultAiModel(
+        result?.user_default_model || modelId,
+      );
+
+      if (result?.ollama_available !== undefined) {
+        setOllamaAvailable(result.ollama_available !== false);
+      }
+
+      setOllamaError(result?.ollama_error || null);
+      setAiModelsError(null);
+
+      return result;
+    },
+    [getAuthToken],
+  );
+
+  // ==============================
   // FETCH DOCUMENTS
   // ==============================
 
@@ -389,6 +475,23 @@ export function WorkspaceProvider({ children }) {
       setDocumentsError(null);
     }
   }, [profileSyncedFor, fetchDocuments]);
+
+  // Load AI model availability and the user's saved default model.
+  useEffect(() => {
+    if (
+      profileSyncedFor &&
+      profileSyncedFor !== "signed-out"
+    ) {
+      void refreshAiModels().catch(() => {});
+    } else {
+      setAiModels([]);
+      setAiModelsLoading(false);
+      setAiModelsError(null);
+      setUserDefaultAiModel(DEFAULT_AI_MODEL_ID);
+      setOllamaAvailable(null);
+      setOllamaError(null);
+    }
+  }, [profileSyncedFor, refreshAiModels]);
 
   // ==============================
   // UPLOAD DOCUMENTS
@@ -608,6 +711,11 @@ export function WorkspaceProvider({ children }) {
     setDocuments([]);
     setNotifications([]);
     setChats([]);
+    setAiModels([]);
+    setAiModelsError(null);
+    setUserDefaultAiModel(DEFAULT_AI_MODEL_ID);
+    setOllamaAvailable(null);
+    setOllamaError(null);
 
     Object.values(STORAGE_KEYS).forEach((key) => {
       try {
@@ -650,6 +758,15 @@ export function WorkspaceProvider({ children }) {
       retryDocument,
       reindexDocument,
 
+      aiModels,
+      aiModelsLoading,
+      aiModelsError,
+      userDefaultAiModel,
+      ollamaAvailable,
+      ollamaError,
+      refreshAiModels,
+      saveDefaultAiModel,
+
       notifications,
       unreadCount,
       markNotificationRead,
@@ -676,6 +793,14 @@ export function WorkspaceProvider({ children }) {
       deleteDocument,
       retryDocument,
       reindexDocument,
+      aiModels,
+      aiModelsLoading,
+      aiModelsError,
+      userDefaultAiModel,
+      ollamaAvailable,
+      ollamaError,
+      refreshAiModels,
+      saveDefaultAiModel,
       notifications,
       unreadCount,
       markNotificationRead,

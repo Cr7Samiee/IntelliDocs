@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import Avatar from "../components/Avatar";
 import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
+import { DEFAULT_AI_MODEL_ID } from "../services/models";
 
 const TABS = [
   { id: "profile", label: "Profile & Account", icon: "person" },
@@ -60,6 +61,14 @@ export default function Settings() {
     signOut,
     documents,
     resetWorkspace,
+    aiModels,
+    aiModelsLoading,
+    aiModelsError,
+    userDefaultAiModel,
+    ollamaAvailable,
+    ollamaError,
+    refreshAiModels,
+    saveDefaultAiModel,
   } = useWorkspace();
 
   const [activeTab, setActiveTab] = useState("profile");
@@ -67,6 +76,88 @@ export default function Settings() {
   const [email, setEmail] = useState(user.email);
   const [role, setRole] = useState(user.role ?? "AI Research Lead");
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const [selectedAiModel, setSelectedAiModel] = useState(
+    userDefaultAiModel || DEFAULT_AI_MODEL_ID,
+  );
+  const [savingAiModel, setSavingAiModel] = useState(false);
+
+  useEffect(() => {
+    setSelectedAiModel(userDefaultAiModel || DEFAULT_AI_MODEL_ID);
+  }, [userDefaultAiModel]);
+
+  const selectedAiModelInfo = aiModels.find(
+    (model) => model.id === selectedAiModel,
+  );
+  const currentDefaultAiModelInfo = aiModels.find(
+    (model) => model.id === userDefaultAiModel,
+  );
+  const registryDefaultAiModel =
+    aiModels.find((model) => model.is_default) ||
+    aiModels.find((model) => model.id === DEFAULT_AI_MODEL_ID);
+
+  async function handleSaveAiModel(event) {
+    event.preventDefault();
+
+    if (!selectedAiModelInfo) {
+      showToast("Choose a supported AI model.");
+      return;
+    }
+
+    if (!selectedAiModelInfo.installed) {
+      showToast(
+        "That model is not installed in Ollama. Install it first or choose an installed model.",
+      );
+      return;
+    }
+
+    setSavingAiModel(true);
+
+    try {
+      await saveDefaultAiModel(selectedAiModel);
+      showToast(
+        `${selectedAiModelInfo.display_name} saved as your default AI model.`,
+      );
+    } catch (error) {
+      console.error("Failed to save AI model preference:", error);
+      showToast(
+        error.message || "Unable to save AI model preference.",
+      );
+    } finally {
+      setSavingAiModel(false);
+    }
+  }
+
+  async function handleRestoreDefaultAiModel() {
+    const defaultModel = registryDefaultAiModel;
+
+    if (defaultModel && !defaultModel.installed) {
+      showToast(
+        "Llama 3.1 8B is not installed locally. Install it in Ollama before restoring it.",
+      );
+      return;
+    }
+
+    setSavingAiModel(true);
+
+    try {
+      await saveDefaultAiModel(DEFAULT_AI_MODEL_ID);
+      setSelectedAiModel(DEFAULT_AI_MODEL_ID);
+      showToast(
+        "Llama 3.1 8B restored as your default AI model.",
+      );
+    } catch (error) {
+      console.error(
+        "Failed to restore default AI model:",
+        error,
+      );
+      showToast(
+        error.message || "Unable to restore default AI model.",
+      );
+    } finally {
+      setSavingAiModel(false);
+    }
+  }
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -370,7 +461,207 @@ export default function Settings() {
             )}
 
             {activeTab === "ai" && (
-              <div className={cardClass}>
+              <>
+                <div className={cardClass}>
+                  <div>
+                    <h2 className="font-headline text-headline-sm text-light-on-surface">
+                      AI Model Preference
+                    </h2>
+                    <p className="font-body text-body-sm text-light-on-surface-variant">
+                      Choose which locally installed Ollama model is used by default for AI Chat and document AI operations.
+                    </p>
+                  </div>
+
+                  {aiModelsError && (
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-center justify-between gap-gutter-sm rounded border border-light-error/40 bg-light-error-container/40 p-gutter-md"
+                    >
+                      <p className="font-body text-body-sm text-light-error">
+                        {aiModelsError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          refreshAiModels().catch(() => {})
+                        }
+                        className="inline-flex items-center gap-gutter-xs rounded border border-light-error/50 bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-error"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+
+                  {!aiModelsError && ollamaAvailable === false && (
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-center justify-between gap-gutter-sm rounded border border-light-error/40 bg-light-error-container/40 p-gutter-md"
+                    >
+                      <p className="font-body text-body-sm text-light-error">
+                        {ollamaError ||
+                          "Ollama server is unavailable. Start Ollama locally and retry."}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          refreshAiModels().catch(() => {})
+                        }
+                        className="inline-flex items-center gap-gutter-xs rounded border border-light-error/50 bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-error"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+                    <div className="flex flex-col gap-gutter-xs rounded border border-light-outline-variant/40 bg-light-surface-container-low/40 p-gutter-md">
+                      <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
+                        Current Default Model
+                      </span>
+                      <span className="font-title text-title-md text-light-on-surface">
+                        {currentDefaultAiModelInfo?.display_name ||
+                          userDefaultAiModel}
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        {currentDefaultAiModelInfo
+                          ? currentDefaultAiModelInfo.installed
+                            ? "Installed locally in Ollama"
+                            : "Not installed locally in Ollama"
+                          : "Saved model preference"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-gutter-xs rounded border border-light-outline-variant/40 bg-light-surface-container-low/40 p-gutter-md">
+                      <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
+                        Built-in Default Model
+                      </span>
+                      <span className="font-title text-title-md text-light-on-surface">
+                        {registryDefaultAiModel?.display_name ||
+                          "Llama 3.1 8B"}
+                      </span>
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        {registryDefaultAiModel
+                          ? registryDefaultAiModel.installed
+                            ? "Installed locally in Ollama"
+                            : "Not installed locally in Ollama"
+                          : "Registry default"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveAiModel}
+                    className="flex flex-col gap-gutter-md"
+                  >
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label
+                        htmlFor="settings-ai-model"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
+                        Default AI Model
+                      </label>
+
+                      <Select
+                        id="settings-ai-model"
+                        size="md"
+                        value={selectedAiModel}
+                        onChange={(event) =>
+                          setSelectedAiModel(event.target.value)
+                        }
+                        disabled={savingAiModel || aiModelsLoading || aiModels.length === 0}
+                        wrapperClassName="w-full max-w-md"
+                        className="w-full"
+                      >
+                        {aiModels.length === 0 && (
+                          <option value={selectedAiModel}>
+                            {aiModelsLoading
+                              ? "Loading models..."
+                              : "Models unavailable"}
+                          </option>
+                        )}
+
+                        {aiModels.map((model) => (
+                          <option
+                            key={model.id}
+                            value={model.id}
+                            disabled={!model.installed}
+                          >
+                            {model.display_name}
+                            {model.is_default ? " · Default" : ""}
+                            {model.installed
+                              ? " · Installed"
+                              : " · Not installed"}
+                          </option>
+                        ))}
+                      </Select>
+
+                      {selectedAiModelInfo && (
+                        <div className="flex flex-col gap-gutter-xs rounded border border-light-outline-variant/40 bg-light-surface-container-low/40 p-gutter-md">
+                          <div className="flex flex-wrap items-center gap-gutter-sm">
+                            <span className="font-title text-title-sm text-light-on-surface">
+                              {selectedAiModelInfo.display_name}
+                            </span>
+                            <span
+                              className={`inline-flex w-fit items-center rounded-full px-gutter-sm py-gutter-xs font-label text-label-sm ${
+                                selectedAiModelInfo.installed
+                                  ? "bg-light-primary/10 text-light-primary"
+                                  : "bg-light-error-container/60 text-light-error"
+                              }`}
+                            >
+                              {selectedAiModelInfo.installed
+                                ? "Installed locally"
+                                : "Not installed"}
+                            </span>
+                            {selectedAiModelInfo.is_default && (
+                              <span className="inline-flex w-fit items-center rounded-full bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-sm text-light-on-surface-variant">
+                                Registry default
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-body text-body-sm text-light-on-surface-variant">
+                            {selectedAiModelInfo.description}
+                          </p>
+                          <p className="font-mono text-mono-sm text-light-on-surface-variant">
+                            {selectedAiModelInfo.id}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-gutter-sm">
+                      <button
+                        type="button"
+                        onClick={handleRestoreDefaultAiModel}
+                        disabled={
+                          savingAiModel ||
+                          aiModelsLoading ||
+                          userDefaultAiModel === DEFAULT_AI_MODEL_ID
+                        }
+                        className="inline-flex items-center gap-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                          restart_alt
+                        </span>
+                        Restore Llama 3.1 8B
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          savingAiModel ||
+                          aiModelsLoading ||
+                          !selectedAiModelInfo?.installed ||
+                          selectedAiModel === userDefaultAiModel
+                        }
+                        className="inline-flex items-center gap-gutter-sm rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savingAiModel ? "Saving..." : "Save Model Preference"}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <div className={cardClass}>
                 <div>
                   <h2 className="font-headline text-headline-sm text-light-on-surface">
                     AI &amp; RAG Preferences
@@ -472,7 +763,8 @@ export default function Settings() {
                     showToast(value ? "Inline citations enabled." : "Inline citations hidden.");
                   }}
                 />
-              </div>
+                </div>
+              </>
             )}
 
             {activeTab === "notifications" && (

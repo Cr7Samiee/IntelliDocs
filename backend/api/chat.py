@@ -7,6 +7,15 @@ from pydantic import BaseModel, Field
 
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
+from services.model_preferences import get_user_default_model
+from rag.llm import ensure_model_available
+from rag.models import (
+    InvalidModelError,
+    ModelGenerationError,
+    ModelNotInstalledError,
+    OllamaUnavailableError,
+    validate_model_id,
+)
 from rag.pipeline import ask_question
 
 
@@ -70,6 +79,11 @@ class SendMessageRequest(BaseModel):
     )
 
     request_id: str | None = Field(
+        default=None,
+        max_length=100
+    )
+
+    model: str | None = Field(
         default=None,
         max_length=100
     )
@@ -281,6 +295,31 @@ def send_message(
             user_id
         )
 
+    # Validate the selected model against the approved registry, or
+    # fall back to the user's saved default / Llama 3.1 8B.
+    try:
+        if request.model is not None:
+            model_id = validate_model_id(request.model)
+        else:
+            model_id = get_user_default_model(user_id)
+
+        ensure_model_available(model_id)
+    except InvalidModelError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+    except OllamaUnavailableError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=str(error)
+        )
+    except ModelNotInstalledError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
     cancel_event = register_cancel_event(
         user_id,
         request.request_id
@@ -303,7 +342,8 @@ def send_message(
                 if request.document_id
                 else None
             ),
-            match_count=request.match_count
+            match_count=request.match_count,
+            model_id=model_id,
         )
 
         # If the user cancelled while the model was thinking, discard the
@@ -347,7 +387,8 @@ def send_message(
                 "conversation_id": str(conversation_id),
                 "role": "assistant",
                 "content": answer,
-                "sources": sources
+                "sources": sources,
+                "model": model_id
             })
             .execute()
         )
@@ -371,6 +412,34 @@ def send_message(
             "user_message": user_message_response.data[0],
             "assistant_message": assistant_message_response.data[0]
         }
+
+    except HTTPException:
+        raise
+
+    except InvalidModelError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except ModelNotInstalledError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except OllamaUnavailableError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=str(error)
+        )
+
+    except ModelGenerationError as error:
+        print("AI chat generation error:", repr(error))
+        raise HTTPException(
+            status_code=502,
+            detail=str(error)
+        )
 
     except Exception as error:
         print("AI chat generation error:", repr(error))
