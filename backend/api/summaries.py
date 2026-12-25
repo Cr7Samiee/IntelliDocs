@@ -2,6 +2,7 @@ import asyncio
 import threading
 import traceback
 from contextlib import suppress
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -199,6 +200,7 @@ async def create_summary(
             "document_id": document_id,
             "format": request.format,
             "content": result,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
         }
 
         saved_response = (

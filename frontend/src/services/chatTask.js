@@ -176,18 +176,34 @@ export function cancelChatTask(taskId) {
     ],
   });
 
-  if (context?.token) {
-    cancelChatRequest(context.token, taskId).catch(() => {});
-  }
+  const cancelPromise = context?.token
+    ? cancelChatRequest(context.token, taskId).catch(() => {})
+    : Promise.resolve();
 
   if (context?.token && context?.createdConversationId) {
-    deleteConversation(
-      context.token,
-      context.createdConversationId,
-    ).catch(() => {});
+    cancelPromise.finally(() => {
+      deleteConversation(
+        context.token,
+        context.createdConversationId,
+      ).catch(() => {});
+    });
   }
 
   return true;
+}
+
+export function cancelChatTasksForConversation(conversationId) {
+  if (!conversationId) return 0;
+
+  const matchingTasks = snapshot.activeTasks.filter(
+    (task) => task.conversationId === conversationId,
+  );
+
+  matchingTasks.forEach((task) => {
+    cancelChatTask(task.taskId);
+  });
+
+  return matchingTasks.length;
 }
 
 export async function runChatTask({
@@ -288,7 +304,11 @@ export async function runChatTask({
       updateContextToken,
     );
 
-    if (context?.cancelled || controller.signal.aborted) {
+    if (
+      context?.cancelled ||
+      controller.signal.aborted ||
+      result?.cancelled
+    ) {
       throw createAbortError();
     }
 
