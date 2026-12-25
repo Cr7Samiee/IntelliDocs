@@ -1217,7 +1217,7 @@ export default function AiChat() {
       searchValue={search}
       onSearchChange={setSearch}
     >
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-gutter-lg overflow-y-auto p-gutter-md lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden lg:p-gutter-lg">
+      <main className="scrollbar-subtle grid min-h-0 flex-1 grid-cols-1 gap-gutter-lg overflow-y-auto p-gutter-md lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:p-gutter-lg">
         <aside
           aria-label="Conversation history"
           className="flex max-h-72 min-h-0 flex-col gap-gutter-md overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm lg:col-span-4 lg:max-h-none"
@@ -1275,7 +1275,7 @@ export default function AiChat() {
 
         <section
           aria-label="Active conversation"
-          className="flex min-h-[480px] flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8 lg:min-h-0"
+          className="flex min-h-[480px] min-h-0 flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8 lg:min-h-0"
         >
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-lg py-gutter-sm">
             <div className="flex min-w-0 items-center gap-gutter-sm">

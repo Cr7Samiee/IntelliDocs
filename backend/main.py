@@ -13,6 +13,7 @@ from services.supabase_client import supabase
 from api.chat import router as chat_router
 from api.ai_models import router as ai_models_router
 from api.summaries import router as summaries_router
+from api.notifications import router as notifications_router
 
 # Load backend environment variables
 BASE_DIR = Path(__file__).resolve().parent
@@ -29,6 +30,7 @@ app.include_router(documents_router)
 app.include_router(chat_router)
 app.include_router(ai_models_router)
 app.include_router(summaries_router)
+app.include_router(notifications_router)
 
 # CORS Configuration
 ALLOWED_ORIGINS = [

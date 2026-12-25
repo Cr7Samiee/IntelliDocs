@@ -6,6 +6,14 @@ import {
   fetchAiModels,
   saveAiModelPreference,
 } from "../services/models";
+import {
+  clearAllNotifications,
+  deleteNotification,
+  fetchNotifications,
+  fetchUnreadCount,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from "../services/notifications";
 import { formatDocumentDate } from "../data/documents";
 import { WorkspaceContext } from "./workspaceContext";
 
@@ -68,6 +76,15 @@ function getFileType(fileName) {
   return "PDF";
 }
 
+function formatBytes(bytes) {
+  if (bytes == null) return "—";
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  return (
+    parseFloat((bytes / Math.pow(1024, i)).toFixed(2)) + " " + sizes[i]
+  );
+}
+
 function mapDocument(doc) {
   const statusMap = {
     processed: "Completed",
@@ -85,7 +102,11 @@ function mapDocument(doc) {
       ? formatDocumentDate(doc.created_at)
       : "—",
     status: statusMap[doc.status] ?? "Processing",
-    size: "—",
+    sizeBytes: doc.size_bytes ?? 0,
+    size:
+      doc.size_bytes != null
+        ? formatBytes(doc.size_bytes)
+        : "—",
     progress: doc.status === "processing" ? 50 : 100,
   };
 }
@@ -618,10 +639,12 @@ export function WorkspaceProvider({ children }) {
 
     if (profileSyncedFor !== "signed-out") {
       void fetchDocuments().catch(() => {});
+      void fetchNotificationsFromBackend().catch(() => {});
     } else {
       setDocuments([]);
       setDocumentsLoading(false);
       setDocumentsError(null);
+      setNotifications([]);
     }
   }, [profileSyncedFor, fetchDocuments]);
 
@@ -708,6 +731,7 @@ export function WorkspaceProvider({ children }) {
       }
 
       await fetchDocuments();
+      await fetchNotificationsFromBackend();
 
       return uploadedDocuments;
     },
@@ -827,28 +851,105 @@ export function WorkspaceProvider({ children }) {
   }, [clerkSignOut]);
 
   // ==============================
-  // NOTIFICATIONS
+  // FETCH NOTIFICATIONS
   // ==============================
 
-  const markNotificationRead = useCallback((id) => {
-    setNotifications((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, read: true }
-          : item,
-      ),
-    );
-  }, []);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
 
-  const markAllNotificationsRead = useCallback(() => {
+  const fetchNotificationsFromBackend = useCallback(async () => {
+    if (!isSignedIn || !clerkUserId) {
+      setNotifications([]);
+      return;
+    }
+
+    setNotificationsLoading(true);
+
+    try {
+      const token = await getAuthToken();
+      const data = await fetchNotifications(token);
+
+      const mapped = (data || []).map((item) => ({
+        id: item.id,
+        title: item.title,
+        description: item.description,
+        type: item.type ?? "info",
+        read: item.read ?? false,
+        link: item.link ?? null,
+        time: item.created_at
+          ? new Date(item.created_at).toLocaleString(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "",
+      }));
+
+      setNotifications(mapped);
+    } catch (error) {
+      console.error("Failed to fetch notifications:", error);
+      setNotifications([]);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [isSignedIn, clerkUserId, getAuthToken]);
+
+  // ==============================
+  // NOTIFICATION ACTIONS
+  // ==============================
+
+  const markNotificationRead = useCallback(
+    async (id) => {
+      // Optimistically update local state.
+      setNotifications((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, read: true } : item,
+        ),
+      );
+
+      try {
+        const token = await getAuthToken();
+        await markNotificationRead(token, id);
+      } catch (error) {
+        console.error("Failed to mark notification read:", error);
+        // Revert optimistic update on failure.
+        setNotifications((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, read: false } : item,
+          ),
+        );
+      }
+    },
+    [getAuthToken],
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    // Optimistically update local state.
     setNotifications((prev) =>
       prev.map((item) => ({ ...item, read: true })),
     );
-  }, []);
 
-  const clearNotifications = useCallback(() => {
+    try {
+      const token = await getAuthToken();
+      await markAllNotificationsRead(token);
+    } catch (error) {
+      console.error("Failed to mark all notifications read:", error);
+      setNotifications((prev) =>
+        prev.map((item) => ({ ...item, read: false })),
+      );
+    }
+  }, [getAuthToken]);
+
+  const clearNotifications = useCallback(async () => {
     setNotifications([]);
-  }, []);
+
+    try {
+      const token = await getAuthToken();
+      await clearAllNotifications(token);
+    } catch (error) {
+      console.error("Failed to clear notifications:", error);
+    }
+  }, [getAuthToken]);
 
   // ==============================
   // RESET WORKSPACE
