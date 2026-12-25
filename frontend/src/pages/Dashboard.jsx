@@ -46,7 +46,6 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [showEmptyState, setShowEmptyState] = useState(false);
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
-  const [backendStatus, setBackendStatus] = useState("Checking...");
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -72,25 +71,6 @@ export default function Dashboard() {
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
-
-  // Check backend connection
-  useEffect(() => {
-    async function checkBackend() {
-      try {
-        const data = await apiRequest("/health");
-
-        if (data.status === "healthy") {
-          setBackendStatus("Connected");
-        } else {
-          setBackendStatus("Unhealthy");
-        }
-      } catch {
-        setBackendStatus("Disconnected");
-      }
-    }
-
-    checkBackend();
-  }, []);
 
   // Close document menu when clicking outside
   useEffect(() => {
@@ -235,13 +215,6 @@ export default function Dashboard() {
     }
   }
 
-  const backendVariant =
-    backendStatus === "Connected"
-      ? "success"
-      : backendStatus === "Checking..."
-        ? "warning"
-        : "neutral";
-
   return (
     <AppLayout
       title="Dashboard"
@@ -271,11 +244,6 @@ export default function Dashboard() {
               >
                 Welcome back, {isLoaded ? userName : "there"}!
               </h1>
-
-              <StatusBadge
-                variant={backendVariant}
-                label={`Backend: ${backendStatus}`}
-              />
             </div>
 
             <p className="text-pretty font-body text-body-md text-light-on-surface-variant">

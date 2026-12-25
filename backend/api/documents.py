@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
+from services.notifications import create_notification
 
 from rag.loader import load_document
 from rag.chunker import chunk_documents
@@ -171,6 +172,17 @@ async def upload_document(
                 "user_id", clerk_user_id
             ).execute()
 
+            try:
+                create_notification(
+                    user_id=clerk_user_id,
+                    title="Document indexed",
+                    description=f"'{filename}' is ready to query.",
+                    notification_type="success",
+                    link=f"/workspace/{document_id}",
+                )
+            except Exception:
+                pass
+
             return {
                 "success": True,
                 "message": "Document uploaded and processed successfully.",
@@ -195,6 +207,17 @@ async def upload_document(
             }).eq("id", document_id).eq(
                 "user_id", clerk_user_id
             ).execute()
+
+            try:
+                create_notification(
+                    user_id=clerk_user_id,
+                    title="Document processing failed",
+                    description=f"'{filename}' could not be indexed. Please try again.",
+                    notification_type="error",
+                    link="/documents",
+                )
+            except Exception:
+                pass
 
             return {
                 "success": False,

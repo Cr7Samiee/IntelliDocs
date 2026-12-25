@@ -150,7 +150,7 @@ export default function DocumentWorkspace() {
 
   return (
     <AppLayout breadcrumb={breadcrumb}>
-      <main className="grid flex-1 grid-cols-1 items-stretch gap-gutter-lg p-gutter-md lg:grid-cols-12 lg:p-gutter-lg">
+      <main className="scrollbar-subtle grid min-h-0 flex-1 grid-cols-1 items-stretch gap-gutter-lg overflow-y-auto p-gutter-md lg:grid-cols-12 lg:p-gutter-lg">
         <section
           aria-label="Document viewer"
           className="flex min-h-[70vh] flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-7"

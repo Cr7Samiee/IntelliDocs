@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUser } from "@clerk/react";
+
 import AppLayout from "../components/AppLayout";
 import Avatar from "../components/Avatar";
 import Select from "../components/Select";
@@ -21,15 +23,31 @@ const inputClass =
 const cardClass =
   "flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm";
 
+function formatBytes(bytes) {
+  if (bytes == null) return "—";
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  return (
+    parseFloat((bytes / Math.pow(1024, i)).toFixed(2)) + " " + sizes[i]
+  );
+}
+
 function ToggleRow({ id, label, description, checked, onChange }) {
   return (
     <div className="flex items-start justify-between gap-gutter-md rounded border border-light-outline-variant/40 bg-light-surface-container-low/40 p-gutter-md">
       <div className="flex flex-col gap-gutter-xs">
-        <label htmlFor={id} className="cursor-pointer font-title text-title-sm text-light-on-surface">
+        <label
+          htmlFor={id}
+          className="cursor-pointer font-title text-title-sm text-light-on-surface"
+        >
           {label}
         </label>
-        <p className="font-body text-body-sm text-light-on-surface-variant">{description}</p>
+
+        <p className="font-body text-body-sm text-light-on-surface-variant">
+          {description}
+        </p>
       </div>
+
       <button
         id={id}
         type="button"
@@ -53,14 +71,15 @@ function ToggleRow({ id, label, description, checked, onChange }) {
 export default function Settings() {
   const navigate = useNavigate();
   const showToast = useToast();
+
+  const { isLoaded, user: clerkUser } = useUser();
+
   const {
     user,
-    updateUser,
     preferences,
     updatePreferences,
     signOut,
     documents,
-    resetWorkspace,
     aiModels,
     aiModelsLoading,
     aiModelsError,
@@ -71,30 +90,139 @@ export default function Settings() {
     saveDefaultAiModel,
   } = useWorkspace();
 
-  const [activeTab, setActiveTab] = useState("profile");
-  const [name, setName] = useState(user.name);
-  const [email, setEmail] = useState(user.email);
-  const [role, setRole] = useState(user.role ?? "AI Research Lead");
-  const [confirmReset, setConfirmReset] = useState(false);
+  // Profile
+  const [name, setName] = useState(user.name || "");
+  const [email, setEmail] = useState(user.email || "");
+  const [savingProfile, setSavingProfile] = useState(false);
 
+  // Navigation
+  const [activeTab, setActiveTab] = useState("profile");
+
+  // AI model
   const [selectedAiModel, setSelectedAiModel] = useState(
     userDefaultAiModel || DEFAULT_AI_MODEL_ID,
   );
+
   const [savingAiModel, setSavingAiModel] = useState(false);
 
+  // Password
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  // Reset confirmation
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const apiBaseUrl =
+    import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+  // Sync profile fields from Clerk.
   useEffect(() => {
-    setSelectedAiModel(userDefaultAiModel || DEFAULT_AI_MODEL_ID);
+    if (!isLoaded || !clerkUser) return;
+
+    setName(clerkUser.fullName || "");
+    setEmail(
+      clerkUser.primaryEmailAddress?.emailAddress || "",
+    );
+  }, [
+    isLoaded,
+    clerkUser?.id,
+    clerkUser?.fullName,
+    clerkUser?.primaryEmailAddress?.emailAddress,
+  ]);
+
+  // Sync selected model.
+  useEffect(() => {
+    setSelectedAiModel(
+      userDefaultAiModel || DEFAULT_AI_MODEL_ID,
+    );
   }, [userDefaultAiModel]);
 
   const selectedAiModelInfo = aiModels.find(
     (model) => model.id === selectedAiModel,
   );
+
   const currentDefaultAiModelInfo = aiModels.find(
     (model) => model.id === userDefaultAiModel,
   );
+
   const registryDefaultAiModel =
     aiModels.find((model) => model.is_default) ||
-    aiModels.find((model) => model.id === DEFAULT_AI_MODEL_ID);
+    aiModels.find(
+      (model) => model.id === DEFAULT_AI_MODEL_ID,
+    );
+
+  // Storage quota is a soft reference for the usage bar.
+  const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
+
+  const totalStorageBytes = useMemo(
+    () =>
+      documents.reduce((sum, doc) => sum + (doc.sizeBytes ?? 0), 0),
+    [documents],
+  );
+
+  const storageUsedPercent = Math.min(
+    Math.round((totalStorageBytes / STORAGE_QUOTA_BYTES) * 100),
+    100,
+  );
+
+  // --------------------------------------------------
+  // PROFILE
+  // --------------------------------------------------
+
+  async function handleSaveProfile(event) {
+    event.preventDefault();
+
+    if (!isLoaded || !clerkUser) {
+      showToast(
+        "Your account is still loading. Please try again.",
+      );
+      return;
+    }
+
+    const trimmedName = name.trim();
+
+    if (!trimmedName) {
+      showToast("Name cannot be empty.");
+      return;
+    }
+
+    const nameParts = trimmedName.split(/\s+/);
+
+    const firstName = nameParts[0];
+    const lastName = nameParts.slice(1).join(" ");
+
+    setSavingProfile(true);
+
+    try {
+      await clerkUser.update({
+        firstName,
+        lastName,
+      });
+
+      await clerkUser.reload();
+
+      setName(clerkUser.fullName || trimmedName);
+
+      showToast(
+        "Your profile name was updated successfully.",
+      );
+    } catch (error) {
+      console.error("Profile update failed:", error);
+
+      showToast(
+        error.message || "Unable to update your profile.",
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  // --------------------------------------------------
+  // AI MODEL PREFERENCE
+  // --------------------------------------------------
 
   async function handleSaveAiModel(event) {
     event.preventDefault();
@@ -115,13 +243,19 @@ export default function Settings() {
 
     try {
       await saveDefaultAiModel(selectedAiModel);
+
       showToast(
         `${selectedAiModelInfo.display_name} saved as your default AI model.`,
       );
     } catch (error) {
-      console.error("Failed to save AI model preference:", error);
+      console.error(
+        "Failed to save AI model preference:",
+        error,
+      );
+
       showToast(
-        error.message || "Unable to save AI model preference.",
+        error.message ||
+          "Unable to save AI model preference.",
       );
     } finally {
       setSavingAiModel(false);
@@ -142,7 +276,9 @@ export default function Settings() {
 
     try {
       await saveDefaultAiModel(DEFAULT_AI_MODEL_ID);
+
       setSelectedAiModel(DEFAULT_AI_MODEL_ID);
+
       showToast(
         "Llama 3.1 8B restored as your default AI model.",
       );
@@ -151,91 +287,151 @@ export default function Settings() {
         "Failed to restore default AI model:",
         error,
       );
+
       showToast(
-        error.message || "Unable to restore default AI model.",
+        error.message ||
+          "Unable to restore default AI model.",
       );
     } finally {
       setSavingAiModel(false);
     }
   }
 
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordError, setPasswordError] = useState("");
+  // --------------------------------------------------
+  // PASSWORD
+  // Actual Clerk password integration comes in Phase 7.2.
+  // --------------------------------------------------
 
-  const apiBaseUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
-
-  function handleSaveProfile(event) {
-    event.preventDefault();
-    if (!name.trim() || !email.trim()) {
-      showToast("Name and email cannot be empty.");
-      return;
-    }
-    updateUser({ name: name.trim(), email: email.trim(), role: role.trim() });
-    showToast("Profile settings saved.");
-  }
-
-  function handleUpdatePassword(event) {
+  async function handleUpdatePassword(event) {
     event.preventDefault();
     setPasswordError("");
 
-    if (!currentPassword) {
-      setPasswordError("Enter your current password.");
+    if (!isLoaded || !clerkUser) {
+      setPasswordError("Your account is still loading. Please try again.");
       return;
     }
-    const strong =
-      newPassword.length >= 8 &&
-      /[A-Z]/.test(newPassword) &&
-      /[a-z]/.test(newPassword) &&
-      /[0-9]/.test(newPassword) &&
-      /[^A-Za-z0-9]/.test(newPassword);
 
-    if (!strong) {
+    if (!clerkUser.passwordEnabled) {
       setPasswordError(
-        "New password must be 8+ characters with uppercase, lowercase, number, and symbol.",
+        "Password is not set for this account (social login only).",
       );
       return;
     }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("New passwords do not match.");
+
+    if (!currentPassword) {
+      setPasswordError("Please enter your current password.");
       return;
     }
 
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    showToast("Password updated locally. Sync will apply once auth backend is wired.");
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirmation do not match.");
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+
+    setSavingPassword(true);
+
+    try {
+      await clerkUser.updatePassword({
+        currentPassword,
+        newPassword,
+        signOut: false,
+      });
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+
+      showToast("Password updated successfully.");
+    } catch (error) {
+      console.error("Password update failed:", error);
+      setPasswordError(error.message || "Unable to update password.");
+    } finally {
+      setSavingPassword(false);
+    }
   }
 
+  // --------------------------------------------------
+  // RESET PREFERENCES
+  // This does NOT delete documents or account data.
+  // --------------------------------------------------
+
   function handleResetWorkspace() {
-    resetWorkspace();
+    updatePreferences({
+      theme: "dark",
+      defaultDocView: "grid",
+      ai: {
+        responseStyle: "balanced",
+        topK: 5,
+        showCitations: true,
+        defaultSummaryFormat: "executive",
+        defaultMcqCount: 5,
+        defaultMcqDifficulty: "medium",
+      },
+      notifications: {
+        indexingComplete: true,
+        processingErrors: true,
+        weeklyDigest: false,
+      },
+    });
+
     setConfirmReset(false);
-    setName("");
-    setEmail("");
-    setRole("");
-    showToast("Workspace settings and data cleared.");
+
+    showToast(
+      "Workspace preferences restored to defaults. Your documents and account remain unchanged.",
+    );
+  }
+
+  // --------------------------------------------------
+  // SIGN OUT
+  // --------------------------------------------------
+
+  async function handleSignOut() {
+    try {
+      await signOut();
+
+      showToast("Signed out of workspace.");
+
+      navigate("/login");
+    } catch (error) {
+      console.error("Sign out failed:", error);
+
+      showToast(
+        error.message || "Unable to sign out.",
+      );
+    }
   }
 
   return (
     <AppLayout title="Settings">
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl p-gutter-lg lg:p-page-margin">
+      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl overflow-y-auto p-gutter-lg lg:p-page-margin">
+        {/* HEADER */}
+
         <header className="flex flex-col gap-gutter-xs">
           <h1 className="font-headline text-headline-lg text-light-on-surface">
             Workspace Settings
           </h1>
+
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Manage your account profile, interface appearance, AI retrieval defaults, and notifications.
+            Manage your account profile, interface appearance,
+            AI retrieval defaults, and notifications.
           </p>
         </header>
 
         <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12">
+          {/* SETTINGS NAVIGATION */}
+
           <nav
             aria-label="Settings sections"
             className="flex gap-gutter-xs overflow-x-auto rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-sm shadow-sm lg:col-span-3 lg:flex-col"
           >
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id;
+
               return (
                 <button
                   key={tab.id}
@@ -249,11 +445,19 @@ export default function Settings() {
                 >
                   <span
                     className="material-symbols-outlined text-title-lg"
-                    style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                    style={
+                      isActive
+                        ? {
+                            fontVariationSettings:
+                              "'FILL' 1",
+                          }
+                        : undefined
+                    }
                     aria-hidden="true"
                   >
                     {tab.icon}
                   </span>
+
                   <span>{tab.label}</span>
                 </button>
               );
@@ -261,78 +465,109 @@ export default function Settings() {
           </nav>
 
           <section className="flex flex-col gap-gutter-lg lg:col-span-9">
+            {/* ======================================== */}
+            {/* PROFILE */}
+            {/* ======================================== */}
+
             {activeTab === "profile" && (
               <>
-                <form onSubmit={handleSaveProfile} className={cardClass}>
+                <form
+                  onSubmit={handleSaveProfile}
+                  className={cardClass}
+                >
                   <div className="flex flex-col justify-between gap-gutter-md border-b border-light-outline-variant/40 pb-gutter-md sm:flex-row sm:items-center">
                     <div className="flex items-center gap-gutter-md">
-                      <Avatar className="h-14 w-14" initialsClassName="text-title-lg" />
+                      <Avatar
+                        className="h-14 w-14"
+                        initialsClassName="text-title-lg"
+                      />
+
                       <div>
                         <h2 className="font-headline text-headline-sm text-light-on-surface">
-                          {user.name}
+                          {user.name || name || "Your Account"}
                         </h2>
+
                         <p className="font-body text-body-sm text-light-on-surface-variant">
-                          {user.email} · {user.plan}
+                          {user.email || email} · {user.plan}
                         </p>
                       </div>
                     </div>
+
                     <span className="inline-flex w-fit items-center gap-gutter-xs rounded-full bg-light-surface-container-low px-gutter-md py-gutter-xs font-label text-label-md text-light-primary">
-                      <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                      <span
+                        className="material-symbols-outlined text-title-sm"
+                        aria-hidden="true"
+                      >
                         verified
                       </span>
+
                       {user.plan}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+                    {/* FULL NAME */}
+
                     <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="settings-name" className="font-label text-label-md text-light-on-surface">
+                      <label
+                        htmlFor="settings-name"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
                         Full Name
                       </label>
+
                       <input
                         id="settings-name"
                         type="text"
                         value={name}
-                        onChange={(e) => setName(e.target.value)}
+                        onChange={(event) =>
+                          setName(event.target.value)
+                        }
+                        placeholder="Enter your full name"
                         className={inputClass}
                       />
                     </div>
+
+                    {/* EMAIL */}
+
                     <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="settings-email" className="font-label text-label-md text-light-on-surface">
+                      <label
+                        htmlFor="settings-email"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
                         Work Email
                       </label>
+
                       <input
                         id="settings-email"
                         type="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className={inputClass}
+                        readOnly
+                        className={`${inputClass} cursor-not-allowed opacity-70`}
                       />
-                    </div>
-                    <div className="flex flex-col gap-gutter-xs sm:col-span-2">
-                      <label htmlFor="settings-role" className="font-label text-label-md text-light-on-surface">
-                        Workspace Role
-                      </label>
-                      <input
-                        id="settings-role"
-                        type="text"
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                        placeholder="e.g. ML Engineer, Research Lead"
-                        className={inputClass}
-                      />
+
+                      <p className="font-body text-body-xs text-light-on-surface-variant">
+                        Email changes require account verification.
+                      </p>
                     </div>
                   </div>
 
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-gutter-sm rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container"
+                      disabled={
+                        savingProfile || !isLoaded
+                      }
+                      className="inline-flex items-center gap-gutter-sm rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Save Profile
+                      {savingProfile
+                        ? "Saving..."
+                        : "Save Profile"}
                     </button>
                   </div>
                 </form>
+
+                {/* WORKSPACE USAGE */}
 
                 <div className={cardClass}>
                   <div className="flex items-center justify-between gap-gutter-md">
@@ -340,26 +575,48 @@ export default function Settings() {
                       <h2 className="font-headline text-headline-sm text-light-on-surface">
                         Workspace Usage
                       </h2>
+
                       <p className="font-body text-body-sm text-light-on-surface-variant">
-                        Active documents and vector storage allocation for your account.
+                        Active documents and vector storage allocation
+                        for your account.
                       </p>
                     </div>
+
                     <span className="font-mono text-mono-sm text-light-on-surface">
                       {documents.length} documents
                     </span>
                   </div>
+
                   <div className="flex flex-col gap-gutter-xs">
                     <div className="flex justify-between font-body text-body-sm text-light-on-surface-variant">
-                      <span>0 B used</span>
-                      <span>0 B total (0%)</span>
+                      <span>{formatBytes(totalStorageBytes)} used</span>
+                      <span>
+                        {documents.length} documents
+                      </span>
                     </div>
+
                     <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container">
-                      <div className="h-full w-[0%] rounded-full bg-light-primary" />
+                      <div
+                        className="h-full rounded-full bg-light-primary transition-all"
+                        style={{ width: `${storageUsedPercent}%` }}
+                      />
                     </div>
+
+                    {totalStorageBytes > 0 && (
+                      <p className="font-body text-body-xs text-light-on-surface-variant">
+                        {storageUsedPercent}% of {formatBytes(
+                          STORAGE_QUOTA_BYTES,
+                        )} quota
+                      </p>
+                    )}
                   </div>
                 </div>
               </>
             )}
+
+            {/* ======================================== */}
+            {/* APPEARANCE */}
+            {/* ======================================== */}
 
             {activeTab === "appearance" && (
               <div className={cardClass}>
@@ -367,8 +624,10 @@ export default function Settings() {
                   <h2 className="font-headline text-headline-sm text-light-on-surface">
                     Theme &amp; Display
                   </h2>
+
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Choose your preferred color mode and default document library layout.
+                    Choose your preferred color mode and default
+                    document library layout.
                   </p>
                 </div>
 
@@ -377,24 +636,33 @@ export default function Settings() {
                     {
                       id: "light",
                       label: "Light Mode",
-                      description: "Clean high-contrast daylight workspace.",
+                      description:
+                        "Clean high-contrast daylight workspace.",
                       icon: "light_mode",
                     },
                     {
                       id: "dark",
                       label: "Dark Mode",
-                      description: "Low-glare palette for late study sessions.",
+                      description:
+                        "Low-glare palette for late study sessions.",
                       icon: "dark_mode",
                     },
                   ].map((option) => {
-                    const selected = preferences.theme === option.id;
+                    const selected =
+                      preferences.theme === option.id;
+
                     return (
                       <button
                         key={option.id}
                         type="button"
                         onClick={() => {
-                          updatePreferences({ theme: option.id });
-                          showToast(`Switched to ${option.label}.`);
+                          updatePreferences({
+                            theme: option.id,
+                          });
+
+                          showToast(
+                            `Switched to ${option.label}.`,
+                          );
                         }}
                         className={`flex items-start gap-gutter-md rounded-md border p-gutter-md text-left transition-colors duration-state-change ${
                           selected
@@ -409,14 +677,19 @@ export default function Settings() {
                               : "bg-light-surface-container text-light-on-surface-variant"
                           }`}
                         >
-                          <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                          <span
+                            className="material-symbols-outlined text-title-lg"
+                            aria-hidden="true"
+                          >
                             {option.icon}
                           </span>
                         </span>
+
                         <div className="flex flex-col gap-gutter-xs">
                           <span className="font-title text-title-sm text-light-on-surface">
                             {option.label}
                           </span>
+
                           <span className="font-body text-body-sm text-light-on-surface-variant">
                             {option.description}
                           </span>
@@ -426,6 +699,8 @@ export default function Settings() {
                   })}
                 </div>
 
+                {/* DOCUMENT VIEW */}
+
                 <div className="flex flex-col gap-gutter-sm border-t border-light-outline-variant/40 pt-gutter-md">
                   <label
                     htmlFor="default-doc-view"
@@ -433,13 +708,19 @@ export default function Settings() {
                   >
                     Default My Documents Layout
                   </label>
+
                   <Select
                     id="default-doc-view"
                     size="md"
                     value={preferences.defaultDocView}
-                    onChange={(e) => {
-                      updatePreferences({ defaultDocView: e.target.value });
-                      showToast(`Default library view set to ${e.target.value}.`);
+                    onChange={(event) => {
+                      updatePreferences({
+                        defaultDocView: event.target.value,
+                      });
+
+                      showToast(
+                        `Default library view set to ${event.target.value}.`,
+                      );
                     }}
                     wrapperClassName="w-full max-w-xs"
                     className="w-full"
@@ -449,10 +730,13 @@ export default function Settings() {
                   </Select>
                 </div>
 
+                {/* API URL */}
+
                 <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant/40 pt-gutter-md">
                   <span className="font-label text-label-md text-light-on-surface">
                     Configured Backend API Base URL
                   </span>
+
                   <code className="w-fit rounded bg-light-surface-container px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">
                     {apiBaseUrl}
                   </code>
@@ -460,15 +744,24 @@ export default function Settings() {
               </div>
             )}
 
+            {/* ======================================== */}
+            {/* AI & RAG */}
+            {/* ======================================== */}
+
             {activeTab === "ai" && (
               <>
+                {/* AI MODEL PREFERENCE */}
+
                 <div className={cardClass}>
                   <div>
                     <h2 className="font-headline text-headline-sm text-light-on-surface">
                       AI Model Preference
                     </h2>
+
                     <p className="font-body text-body-sm text-light-on-surface-variant">
-                      Choose which locally installed Ollama model is used by default for AI Chat and document AI operations.
+                      Choose which locally installed Ollama model
+                      is used by default for AI Chat and document
+                      AI operations.
                     </p>
                   </div>
 
@@ -480,6 +773,7 @@ export default function Settings() {
                       <p className="font-body text-body-sm text-light-error">
                         {aiModelsError}
                       </p>
+
                       <button
                         type="button"
                         onClick={() =>
@@ -492,36 +786,42 @@ export default function Settings() {
                     </div>
                   )}
 
-                  {!aiModelsError && ollamaAvailable === false && (
-                    <div
-                      role="alert"
-                      className="flex flex-wrap items-center justify-between gap-gutter-sm rounded border border-light-error/40 bg-light-error-container/40 p-gutter-md"
-                    >
-                      <p className="font-body text-body-sm text-light-error">
-                        {ollamaError ||
-                          "Ollama server is unavailable. Start Ollama locally and retry."}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          refreshAiModels().catch(() => {})
-                        }
-                        className="inline-flex items-center gap-gutter-xs rounded border border-light-error/50 bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-error"
+                  {!aiModelsError &&
+                    ollamaAvailable === false && (
+                      <div
+                        role="alert"
+                        className="flex flex-wrap items-center justify-between gap-gutter-sm rounded border border-light-error/40 bg-light-error-container/40 p-gutter-md"
                       >
-                        Retry
-                      </button>
-                    </div>
-                  )}
+                        <p className="font-body text-body-sm text-light-error">
+                          {ollamaError ||
+                            "Ollama server is unavailable. Start Ollama locally and retry."}
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            refreshAiModels().catch(() => {})
+                          }
+                          className="inline-flex items-center gap-gutter-xs rounded border border-light-error/50 bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-error"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                  {/* MODEL INFORMATION */}
 
                   <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
                     <div className="flex flex-col gap-gutter-xs rounded border border-light-outline-variant/40 bg-light-surface-container-low/40 p-gutter-md">
                       <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                         Current Default Model
                       </span>
+
                       <span className="font-title text-title-md text-light-on-surface">
                         {currentDefaultAiModelInfo?.display_name ||
                           userDefaultAiModel}
                       </span>
+
                       <span className="font-body text-body-sm text-light-on-surface-variant">
                         {currentDefaultAiModelInfo
                           ? currentDefaultAiModelInfo.installed
@@ -535,10 +835,12 @@ export default function Settings() {
                       <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
                         Built-in Default Model
                       </span>
+
                       <span className="font-title text-title-md text-light-on-surface">
                         {registryDefaultAiModel?.display_name ||
                           "Llama 3.1 8B"}
                       </span>
+
                       <span className="font-body text-body-sm text-light-on-surface-variant">
                         {registryDefaultAiModel
                           ? registryDefaultAiModel.installed
@@ -548,6 +850,8 @@ export default function Settings() {
                       </span>
                     </div>
                   </div>
+
+                  {/* MODEL SELECTOR */}
 
                   <form
                     onSubmit={handleSaveAiModel}
@@ -568,7 +872,11 @@ export default function Settings() {
                         onChange={(event) =>
                           setSelectedAiModel(event.target.value)
                         }
-                        disabled={savingAiModel || aiModelsLoading || aiModels.length === 0}
+                        disabled={
+                          savingAiModel ||
+                          aiModelsLoading ||
+                          aiModels.length === 0
+                        }
                         wrapperClassName="w-full max-w-md"
                         className="w-full"
                       >
@@ -587,7 +895,9 @@ export default function Settings() {
                             disabled={!model.installed}
                           >
                             {model.display_name}
-                            {model.is_default ? " · Default" : ""}
+                            {model.is_default
+                              ? " · Default"
+                              : ""}
                             {model.installed
                               ? " · Installed"
                               : " · Not installed"}
@@ -601,6 +911,7 @@ export default function Settings() {
                             <span className="font-title text-title-sm text-light-on-surface">
                               {selectedAiModelInfo.display_name}
                             </span>
+
                             <span
                               className={`inline-flex w-fit items-center rounded-full px-gutter-sm py-gutter-xs font-label text-label-sm ${
                                 selectedAiModelInfo.installed
@@ -612,15 +923,18 @@ export default function Settings() {
                                 ? "Installed locally"
                                 : "Not installed"}
                             </span>
+
                             {selectedAiModelInfo.is_default && (
                               <span className="inline-flex w-fit items-center rounded-full bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-sm text-light-on-surface-variant">
                                 Registry default
                               </span>
                             )}
                           </div>
+
                           <p className="font-body text-body-sm text-light-on-surface-variant">
                             {selectedAiModelInfo.description}
                           </p>
+
                           <p className="font-mono text-mono-sm text-light-on-surface-variant">
                             {selectedAiModelInfo.id}
                           </p>
@@ -635,13 +949,18 @@ export default function Settings() {
                         disabled={
                           savingAiModel ||
                           aiModelsLoading ||
-                          userDefaultAiModel === DEFAULT_AI_MODEL_ID
+                          userDefaultAiModel ===
+                            DEFAULT_AI_MODEL_ID
                         }
                         className="inline-flex items-center gap-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        <span
+                          className="material-symbols-outlined text-title-md"
+                          aria-hidden="true"
+                        >
                           restart_alt
                         </span>
+
                         Restore Llama 3.1 8B
                       </button>
 
@@ -655,117 +974,207 @@ export default function Settings() {
                         }
                         className="inline-flex items-center gap-gutter-sm rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {savingAiModel ? "Saving..." : "Save Model Preference"}
+                        {savingAiModel
+                          ? "Saving..."
+                          : "Save Model Preference"}
                       </button>
                     </div>
                   </form>
                 </div>
 
+                {/* AI & RAG PREFERENCES */}
+
                 <div className={cardClass}>
-                <div>
-                  <h2 className="font-headline text-headline-sm text-light-on-surface">
-                    AI &amp; RAG Preferences
-                  </h2>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Configure how AI Chat, Summaries, and MCQ Generator behave across your documents.
-                  </p>
-                </div>
+                  <div>
+                    <h2 className="font-headline text-headline-sm text-light-on-surface">
+                      AI &amp; RAG Preferences
+                    </h2>
 
-                <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
-                  <div className="flex flex-col gap-gutter-xs">
-                    <label htmlFor="ai-style" className="font-label text-label-md text-light-on-surface">
-                      Answer Verbosity
-                    </label>
-                    <Select
-                      id="ai-style"
-                      size="md"
-                      value={preferences.ai.responseStyle}
-                      onChange={(e) =>
-                        updatePreferences({ ai: { responseStyle: e.target.value } })
-                      }
-                      wrapperClassName="w-full"
-                      className="w-full"
-                    >
-                      <option value="concise">Concise (Direct &amp; brief)</option>
-                      <option value="balanced">Balanced (Recommended)</option>
-                      <option value="detailed">Detailed (In-depth explanations)</option>
-                    </Select>
+                    <p className="font-body text-body-sm text-light-on-surface-variant">
+                      Configure how AI Chat, Summaries, and
+                      MCQ Generator behave across your documents.
+                    </p>
                   </div>
 
-                  <div className="flex flex-col gap-gutter-xs">
-                    <label htmlFor="ai-topk" className="font-label text-label-md text-light-on-surface">
-                      Retrieved Chunks (Top-K)
-                    </label>
-                    <Select
-                      id="ai-topk"
-                      size="md"
-                      value={preferences.ai.topK}
-                      onChange={(e) =>
-                        updatePreferences({ ai: { topK: Number(e.target.value) } })
-                      }
-                      wrapperClassName="w-full"
-                      className="w-full"
-                    >
-                      <option value={3}>3 chunks (Fastest)</option>
-                      <option value={5}>5 chunks (Balanced)</option>
-                      <option value={8}>8 chunks (Broad context)</option>
-                    </Select>
+                  <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
+                    {/* RESPONSE STYLE */}
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label
+                        htmlFor="ai-style"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
+                        Answer Verbosity
+                      </label>
+
+                      <Select
+                        id="ai-style"
+                        size="md"
+                        value={preferences.ai.responseStyle}
+                        onChange={(event) =>
+                          updatePreferences({
+                            ai: {
+                              responseStyle: event.target.value,
+                            },
+                          })
+                        }
+                        wrapperClassName="w-full"
+                        className="w-full"
+                      >
+                        <option value="concise">
+                          Concise (Direct &amp; brief)
+                        </option>
+
+                        <option value="balanced">
+                          Balanced (Recommended)
+                        </option>
+
+                        <option value="detailed">
+                          Detailed (In-depth explanations)
+                        </option>
+                      </Select>
+                    </div>
+
+                    {/* TOP K */}
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label
+                        htmlFor="ai-topk"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
+                        Retrieved Chunks (Top-K)
+                      </label>
+
+                      <Select
+                        id="ai-topk"
+                        size="md"
+                        value={preferences.ai.topK}
+                        onChange={(event) =>
+                          updatePreferences({
+                            ai: {
+                              topK: Number(event.target.value),
+                            },
+                          })
+                        }
+                        wrapperClassName="w-full"
+                        className="w-full"
+                      >
+                        <option value={3}>
+                          3 chunks (Fastest)
+                        </option>
+
+                        <option value={5}>
+                          5 chunks (Balanced)
+                        </option>
+
+                        <option value={8}>
+                          8 chunks (Broad context)
+                        </option>
+                      </Select>
+                    </div>
+
+                    {/* SUMMARY FORMAT */}
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label
+                        htmlFor="summary-format"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
+                        Default Summary Format
+                      </label>
+
+                      <Select
+                        id="summary-format"
+                        size="md"
+                        value={
+                          preferences.ai.defaultSummaryFormat
+                        }
+                        onChange={(event) =>
+                          updatePreferences({
+                            ai: {
+                              defaultSummaryFormat:
+                                event.target.value,
+                            },
+                          })
+                        }
+                        wrapperClassName="w-full"
+                        className="w-full"
+                      >
+                        <option value="executive">
+                          Executive Overview
+                        </option>
+
+                        <option value="bullets">
+                          Key Takeaways
+                        </option>
+
+                        <option value="detailed">
+                          Section-by-Section
+                        </option>
+                      </Select>
+                    </div>
+
+                    {/* MCQ COUNT */}
+
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label
+                        htmlFor="mcq-count"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
+                        Default MCQ Question Count
+                      </label>
+
+                      <Select
+                        id="mcq-count"
+                        size="md"
+                        value={preferences.ai.defaultMcqCount}
+                        onChange={(event) =>
+                          updatePreferences({
+                            ai: {
+                              defaultMcqCount: Number(
+                                event.target.value,
+                              ),
+                            },
+                          })
+                        }
+                        wrapperClassName="w-full"
+                        className="w-full"
+                      >
+                        <option value={3}>3 questions</option>
+                        <option value={5}>5 questions</option>
+                        <option value={10}>10 questions</option>
+                      </Select>
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-gutter-xs">
-                    <label htmlFor="summary-format" className="font-label text-label-md text-light-on-surface">
-                      Default Summary Format
-                    </label>
-                    <Select
-                      id="summary-format"
-                      size="md"
-                      value={preferences.ai.defaultSummaryFormat}
-                      onChange={(e) =>
-                        updatePreferences({ ai: { defaultSummaryFormat: e.target.value } })
-                      }
-                      wrapperClassName="w-full"
-                      className="w-full"
-                    >
-                      <option value="executive">Executive Overview</option>
-                      <option value="bullets">Key Takeaways</option>
-                      <option value="detailed">Section-by-Section</option>
-                    </Select>
-                  </div>
+                  {/* CITATIONS */}
 
-                  <div className="flex flex-col gap-gutter-xs">
-                    <label htmlFor="mcq-count" className="font-label text-label-md text-light-on-surface">
-                      Default MCQ Question Count
-                    </label>
-                    <Select
-                      id="mcq-count"
-                      size="md"
-                      value={preferences.ai.defaultMcqCount}
-                      onChange={(e) =>
-                        updatePreferences({ ai: { defaultMcqCount: Number(e.target.value) } })
-                      }
-                      wrapperClassName="w-full"
-                      className="w-full"
-                    >
-                      <option value={3}>3 questions</option>
-                      <option value={5}>5 questions</option>
-                      <option value={10}>10 questions</option>
-                    </Select>
-                  </div>
-                </div>
+                  <ToggleRow
+                    id="toggle-citations"
+                    label="Show Inline Source Citations"
+                    description="Attach clickable page and section chips beneath every AI assistant answer."
+                    checked={preferences.ai.showCitations}
+                    onChange={(value) => {
+                      updatePreferences({
+                        ai: {
+                          showCitations: value,
+                        },
+                      });
 
-                <ToggleRow
-                  id="toggle-citations"
-                  label="Show Inline Source Citations"
-                  description="Attach clickable page and section chips beneath every AI assistant answer."
-                  checked={preferences.ai.showCitations}
-                  onChange={(value) => {
-                    updatePreferences({ ai: { showCitations: value } });
-                    showToast(value ? "Inline citations enabled." : "Inline citations hidden.");
-                  }}
-                />
+                      showToast(
+                        value
+                          ? "Inline citations enabled."
+                          : "Inline citations hidden.",
+                      );
+                    }}
+                  />
                 </div>
               </>
             )}
+
+            {/* ======================================== */}
+            {/* NOTIFICATIONS */}
+            {/* ======================================== */}
 
             {activeTab === "notifications" && (
               <div className={cardClass}>
@@ -773,8 +1182,10 @@ export default function Settings() {
                   <h2 className="font-headline text-headline-sm text-light-on-surface">
                     Notification Preferences
                   </h2>
+
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Control which workspace alerts appear in your top bar notification center.
+                    Control which workspace alerts appear in your
+                    top bar notification center.
                   </p>
                 </div>
 
@@ -783,143 +1194,220 @@ export default function Settings() {
                     id="notif-indexing"
                     label="Document Indexing Complete"
                     description="Notify when uploaded PDFs, DOCX, PPTX, or notes finish embedding into pgvector."
-                    checked={preferences.notifications.indexingComplete}
+                    checked={
+                      preferences.notifications.indexingComplete
+                    }
                     onChange={(value) =>
-                      updatePreferences({ notifications: { indexingComplete: value } })
+                      updatePreferences({
+                        notifications: {
+                          indexingComplete: value,
+                        },
+                      })
                     }
                   />
+
                   <ToggleRow
                     id="notif-errors"
                     label="Processing & OCR Errors"
                     description="Alert immediately if a document fails extraction or chunking."
-                    checked={preferences.notifications.processingErrors}
+                    checked={
+                      preferences.notifications.processingErrors
+                    }
                     onChange={(value) =>
-                      updatePreferences({ notifications: { processingErrors: value } })
+                      updatePreferences({
+                        notifications: {
+                          processingErrors: value,
+                        },
+                      })
                     }
                   />
+
                   <ToggleRow
                     id="notif-digest"
                     label="Weekly Knowledge Digest"
                     description="Receive a summary of top queried documents and study quizzes."
-                    checked={preferences.notifications.weeklyDigest}
+                    checked={
+                      preferences.notifications.weeklyDigest
+                    }
                     onChange={(value) =>
-                      updatePreferences({ notifications: { weeklyDigest: value } })
+                      updatePreferences({
+                        notifications: {
+                          weeklyDigest: value,
+                        },
+                      })
                     }
                   />
                 </div>
               </div>
             )}
 
+            {/* ======================================== */}
+            {/* SECURITY & DATA */}
+            {/* ======================================== */}
+
             {activeTab === "security" && (
               <>
-                <form onSubmit={handleUpdatePassword} className={cardClass}>
+                {/* CHANGE PASSWORD */}
+
+                <form
+                  onSubmit={handleUpdatePassword}
+                  className={cardClass}
+                >
                   <div>
                     <h2 className="font-headline text-headline-sm text-light-on-surface">
                       Change Password
                     </h2>
+
                     <p className="font-body text-body-sm text-light-on-surface-variant">
-                      Keep your IntelliDocs account secure with a strong password.
+                      Change your account password. Requires your current
+                      password to confirm.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
                     <div className="flex flex-col gap-gutter-xs sm:col-span-2">
-                      <label htmlFor="pw-current" className="font-label text-label-md text-light-on-surface">
+                      <label
+                        htmlFor="pw-current"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
                         Current Password
                       </label>
+
                       <input
                         id="pw-current"
                         type="password"
                         value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        onChange={(event) =>
+                          setCurrentPassword(event.target.value)
+                        }
                         placeholder="Enter current password"
+                        autoComplete="current-password"
                         className={inputClass}
                       />
                     </div>
+
                     <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="pw-new" className="font-label text-label-md text-light-on-surface">
+                      <label
+                        htmlFor="pw-new"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
                         New Password
                       </label>
+
                       <input
                         id="pw-new"
                         type="password"
                         value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
+                        onChange={(event) =>
+                          setNewPassword(event.target.value)
+                        }
                         placeholder="Create strong password"
+                        autoComplete="new-password"
                         className={inputClass}
                       />
                     </div>
+
                     <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="pw-confirm" className="font-label text-label-md text-light-on-surface">
+                      <label
+                        htmlFor="pw-confirm"
+                        className="font-label text-label-md text-light-on-surface"
+                      >
                         Confirm New Password
                       </label>
+
                       <input
                         id="pw-confirm"
                         type="password"
                         value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        onChange={(event) =>
+                          setConfirmPassword(event.target.value)
+                        }
                         placeholder="Re-enter new password"
+                        autoComplete="new-password"
                         className={inputClass}
                       />
                     </div>
                   </div>
 
                   {passwordError && (
-                    <p className="font-body text-body-sm text-light-error">{passwordError}</p>
+                    <p
+                      role="alert"
+                      className="font-body text-body-sm text-light-error"
+                    >
+                      {passwordError}
+                    </p>
                   )}
 
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      className="rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container"
+                      disabled={
+                        savingPassword ||
+                        !currentPassword ||
+                        !newPassword ||
+                        !confirmPassword ||
+                        newPassword !== confirmPassword
+                      }
+                      className="rounded bg-light-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Update Password
+                      {savingPassword ? "Updating..." : "Update Password"}
                     </button>
                   </div>
                 </form>
+
+                {/* SESSION & WORKSPACE DATA */}
 
                 <div className={cardClass}>
                   <div>
                     <h2 className="font-headline text-headline-sm text-light-on-surface">
                       Session &amp; Workspace Data
                     </h2>
+
                     <p className="font-body text-body-sm text-light-on-surface-variant">
-                      Sign out of your current session or restore the demo workspace back to defaults.
+                      Manage your current session and restore
+                      local workspace preferences.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-gutter-md">
                     <button
                       type="button"
-                      onClick={async () => {
-                        await signOut();
-                        showToast("Signed out of workspace.");
-                        navigate("/login");
-                      }}
+                      onClick={handleSignOut}
                       className="inline-flex items-center gap-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-container-low"
                     >
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      <span
+                        className="material-symbols-outlined text-title-md"
+                        aria-hidden="true"
+                      >
                         logout
                       </span>
+
                       Sign Out
                     </button>
 
                     {!confirmReset ? (
                       <button
                         type="button"
-                        onClick={() => setConfirmReset(true)}
+                        onClick={() =>
+                          setConfirmReset(true)
+                        }
                         className="inline-flex items-center gap-gutter-xs rounded border border-light-error/50 bg-light-error-container/40 px-gutter-md py-gutter-sm font-label text-label-md text-light-error transition-colors duration-state-change hover:bg-light-error-container"
                       >
-                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        <span
+                          className="material-symbols-outlined text-title-md"
+                          aria-hidden="true"
+                        >
                           restart_alt
                         </span>
-                        Reset Demo Data
+
+                        Reset Preferences
                       </button>
                     ) : (
-                      <div className="flex items-center gap-gutter-sm">
+                      <div className="flex flex-wrap items-center gap-gutter-sm">
                         <span className="font-body text-body-sm text-light-on-surface-variant">
-                          Restore defaults?
+                          Restore default preferences?
                         </span>
+
                         <button
                           type="button"
                           onClick={handleResetWorkspace}
@@ -927,9 +1415,12 @@ export default function Settings() {
                         >
                           Confirm Reset
                         </button>
+
                         <button
                           type="button"
-                          onClick={() => setConfirmReset(false)}
+                          onClick={() =>
+                            setConfirmReset(false)
+                          }
                           className="rounded border border-light-outline-variant px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface"
                         >
                           Cancel
@@ -937,6 +1428,12 @@ export default function Settings() {
                       </div>
                     )}
                   </div>
+
+                  <p className="font-body text-body-xs text-light-on-surface-variant">
+                    Resetting preferences will not delete your
+                    uploaded documents, quizzes, summaries,
+                    conversations, or account.
+                  </p>
                 </div>
               </>
             )}
