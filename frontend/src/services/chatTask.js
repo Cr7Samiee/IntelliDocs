@@ -72,6 +72,7 @@ async function sendMessageWithRetry(
   matchCount,
   requestId,
   signal,
+  model,
 ) {
   let lastError;
 
@@ -87,7 +88,7 @@ async function sendMessageWithRetry(
         question,
         documentId,
         matchCount,
-        { signal, requestId },
+        { signal, requestId, model },
       );
     } catch (error) {
       lastError = error;
@@ -188,6 +189,7 @@ export async function runChatTask({
   conversationId,
   documentId,
   matchCount,
+  model,
 }) {
   const taskId = createTaskId();
   const controller = new AbortController();
@@ -209,6 +211,7 @@ export async function runChatTask({
         question,
         conversationId: activeConversationId,
         documentId,
+        model,
         createdAt: Date.now(),
         createdConversation: null,
       },
@@ -272,6 +275,7 @@ export async function runChatTask({
       matchCount,
       taskId,
       controller.signal,
+      model,
     );
 
     if (context?.cancelled || controller.signal.aborted) {
@@ -322,6 +326,7 @@ export async function runChatTask({
           question,
           conversationId: activeConversationId,
           documentId,
+          model,
           message: error?.message || "Unable to generate AI response.",
         },
       ],

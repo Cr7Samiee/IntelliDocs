@@ -32,7 +32,7 @@ export async function sendChatMessage(
   question,
   documentId = null,
   matchCount = 5,
-  { signal, requestId } = {},
+  { signal, requestId, model } = {},
 ) {
   return apiRequest(
     `/chat/conversations/${conversationId}/messages`,
@@ -48,6 +48,7 @@ export async function sendChatMessage(
         document_id: documentId,
         match_count: matchCount,
         request_id: requestId,
+        model: model ?? null,
       }),
     },
   );

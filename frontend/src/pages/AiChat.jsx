@@ -20,6 +20,7 @@ import {
   runChatTask,
   subscribeChatTask,
 } from "../services/chatTask";
+import { DEFAULT_AI_MODEL_ID } from "../services/models";
 
 const suggestionClass =
   "rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-gutter-sm py-gutter-xs text-light-on-surface-variant transition-colors duration-state-change hover:text-light-primary";
@@ -30,7 +31,17 @@ function mapMessage(message) {
     role: message.role,
     text: message.content,
     sources: message.sources || [],
+    model: message.model || null,
   };
+}
+
+function getModelDisplayName(modelId, models) {
+  if (!modelId) return "";
+
+  return (
+    models.find((model) => model.id === modelId)?.display_name ||
+    modelId
+  );
 }
 
 function mapConversation(conversation) {
@@ -48,7 +59,17 @@ export default function AiChat() {
   const { getToken } = useAuth();
   const [searchParams] = useSearchParams();
 
-  const { documents, preferences } = useWorkspace();
+  const {
+    documents,
+    preferences,
+    aiModels,
+    aiModelsLoading,
+    aiModelsError,
+    userDefaultAiModel,
+    ollamaAvailable,
+    ollamaError,
+    refreshAiModels,
+  } = useWorkspace();
 
   const indexedDocs = documents.filter(
     (doc) => doc.status === "Completed",
@@ -68,6 +89,7 @@ export default function AiChat() {
   const handledFailureRef = useRef(new Set());
   const handledCanceledRef = useRef(new Set());
   const seenCreatedConversationsRef = useRef(new Set());
+  const modelInitializedRef = useRef(false);
 
   const [search, setSearch] = useState("");
   const [chats, setChats] = useState([]);
@@ -75,6 +97,9 @@ export default function AiChat() {
   const [documentContext, setDocumentContext] =
     useState(initialDocContext);
   const [input, setInput] = useState("");
+  const [selectedModel, setSelectedModel] = useState(
+    DEFAULT_AI_MODEL_ID,
+  );
 
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -107,6 +132,54 @@ export default function AiChat() {
     chats.find((chat) => chat.id === selectedChatId) ?? null;
 
   const messages = selectedChat?.messages ?? [];
+
+  const selectedModelInfo = aiModels.find(
+    (model) => model.id === selectedModel,
+  );
+  const selectedModelAvailable = Boolean(
+    selectedModelInfo?.installed,
+  );
+
+  // Synchronize the selector with the user's saved default model,
+  // falling back to an installed model if the saved one is unavailable.
+  useEffect(() => {
+    if (!aiModels || aiModels.length === 0) return;
+
+    const installedModels = aiModels.filter(
+      (model) => model.installed,
+    );
+    const preferredModel = aiModels.find(
+      (model) => model.id === userDefaultAiModel && model.installed,
+    );
+    const fallbackModel =
+      preferredModel ||
+      aiModels.find(
+        (model) =>
+          model.id === DEFAULT_AI_MODEL_ID && model.installed,
+      ) ||
+      installedModels[0] ||
+      null;
+
+    if (!modelInitializedRef.current) {
+      modelInitializedRef.current = true;
+
+      if (fallbackModel) {
+        setSelectedModel(fallbackModel.id);
+      }
+
+      return;
+    }
+
+    setSelectedModel((current) => {
+      const currentInfo = aiModels.find(
+        (model) => model.id === current,
+      );
+
+      if (currentInfo?.installed) return current;
+
+      return fallbackModel ? fallbackModel.id : current;
+    });
+  }, [aiModels, userDefaultAiModel]);
 
   // Clean up voice recognition and speech synthesis on unmount.
   useEffect(
@@ -973,6 +1046,16 @@ export default function AiChat() {
 
     if (!question || existingTask) return;
 
+    const model = options.model ?? selectedModel;
+    const modelInfo = aiModels.find((item) => item.id === model);
+
+    if (!modelInfo?.installed) {
+      showToast(
+        "Select an installed Ollama model before sending a message.",
+      );
+      return;
+    }
+
     if (isListening) {
       stopListening();
     }
@@ -999,6 +1082,7 @@ export default function AiChat() {
         conversationId,
         documentId,
         matchCount: preferences.ai.topK || 5,
+        model,
       });
     } catch (error) {
       console.error("Chat error:", error);
@@ -1024,6 +1108,7 @@ export default function AiChat() {
     submitQuestion(attempt.question, {
       conversationId: attempt.conversationId,
       documentId: attempt.documentId,
+      model: attempt.model || selectedModel,
     });
   }
 
@@ -1046,6 +1131,18 @@ export default function AiChat() {
   const recentChats = visibleChats.filter(
     (chat) => !chat.pinned,
   );
+
+  const aiModelAlert =
+    aiModelsError ||
+    (ollamaAvailable === false
+      ? ollamaError ||
+        "Ollama server is unavailable. Make sure it is running locally and try again."
+      : null) ||
+    (!aiModelsLoading &&
+    aiModels.length > 0 &&
+    !selectedModelAvailable
+      ? "The selected model is not installed locally. Choose an installed model."
+      : null);
 
   // ==========================================
   // UI
@@ -1192,6 +1289,42 @@ export default function AiChat() {
           </div>
 
           <div className="scrollbar-subtle flex min-h-0 flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-lg">
+            {aiModelAlert && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-md border border-light-error/40 bg-light-error-container/40 p-gutter-md"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-gutter-sm">
+                  <span
+                    className="material-symbols-outlined text-title-lg text-light-error"
+                    aria-hidden="true"
+                  >
+                    error
+                  </span>
+
+                  <p className="font-body text-body-sm text-light-error">
+                    {aiModelAlert}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    refreshAiModels().catch(() => {})
+                  }
+                  className="inline-flex shrink-0 items-center gap-gutter-xs rounded border border-light-error/50 bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-error hover:bg-light-surface-container-low"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md"
+                    aria-hidden="true"
+                  >
+                    refresh
+                  </span>
+                  Retry
+                </button>
+              </div>
+            )}
+
             {loadingMessages ? (
               <p className="text-center text-light-on-surface-variant">
                 Loading messages...
@@ -1252,6 +1385,25 @@ export default function AiChat() {
                     className="flex flex-col items-start gap-gutter-sm"
                   >
                     <div className="flex w-full max-w-[92%] min-w-0 flex-col gap-gutter-sm rounded-md border border-light-outline-variant/50 bg-light-surface-container-low p-gutter-md">
+                      {message.model && (
+                        <div className="flex flex-wrap items-center gap-gutter-xs font-label text-label-sm text-light-on-surface-variant">
+                          <span
+                            className="material-symbols-outlined text-title-sm"
+                            aria-hidden="true"
+                          >
+                            memory
+                          </span>
+
+                          <span>
+                            Generated by{" "}
+                            {getModelDisplayName(
+                              message.model,
+                              aiModels,
+                            )}
+                          </span>
+                        </div>
+                      )}
+
                       <MarkdownMessage text={message.text} />
 
                       {preferences.ai.showCitations &&
@@ -1442,7 +1594,14 @@ export default function AiChat() {
                     className="h-4 w-4 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
                     aria-hidden="true"
                   />
-                  IntelliDocs is thinking...
+                  IntelliDocs is thinking
+                  {currentTask.model
+                    ? ` with ${getModelDisplayName(
+                        currentTask.model,
+                        aiModels,
+                      )}`
+                    : ""}
+                  ...
                 </p>
               </div>
             )}
@@ -1473,22 +1632,79 @@ export default function AiChat() {
               onSubmit={sendChat}
               className="flex items-center gap-gutter-sm"
             >
-              <input
-                ref={inputRef}
-                type="text"
-                value={input}
-                onChange={(event) =>
-                  setInput(event.target.value)
-                }
-                disabled={sending}
-                aria-label="Ask IntelliDocs anything about your selected documents"
-                placeholder={
-                  isListening
-                    ? "Listening... speak now"
-                    : "Ask IntelliDocs anything about your selected documents..."
-                }
-                className="min-w-0 flex-1 rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none"
-              />
+              <div className="relative flex min-w-0 flex-1 items-center">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={input}
+                  onChange={(event) =>
+                    setInput(event.target.value)
+                  }
+                  disabled={sending}
+                  aria-label="Ask IntelliDocs anything about your selected documents"
+                  placeholder={
+                    isListening
+                      ? "Listening... speak now"
+                      : "Ask IntelliDocs anything about your selected documents..."
+                  }
+                  className="w-full min-w-0 rounded border border-light-outline-variant/60 bg-light-surface-container-low py-gutter-sm pl-gutter-md pr-[190px] text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none"
+                />
+
+                <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center">
+                  <select
+                    id="model-selector"
+                    aria-label="AI model"
+                    value={selectedModel}
+                    onChange={(event) => {
+                      const nextModel = aiModels.find(
+                        (model) => model.id === event.target.value,
+                      );
+
+                      if (!nextModel?.installed) {
+                        showToast(
+                          "That model is not installed in Ollama.",
+                        );
+                        return;
+                      }
+
+                      setSelectedModel(nextModel.id);
+                    }}
+                    disabled={
+                      sending ||
+                      aiModelsLoading ||
+                      aiModels.length === 0
+                    }
+                    className="w-[178px] cursor-pointer appearance-none truncate rounded-full border-0 bg-transparent py-1 pl-2 pr-6 font-label text-label-sm text-light-on-surface-variant outline-none transition-colors duration-state-change hover:text-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {aiModels.length === 0 && (
+                      <option value={selectedModel}>
+                        {aiModelsLoading
+                          ? "Loading models..."
+                          : "Models unavailable"}
+                      </option>
+                    )}
+
+                    {aiModels.map((model) => (
+                      <option
+                        key={model.id}
+                        value={model.id}
+                        disabled={!model.installed}
+                      >
+                        {model.display_name}
+                        {model.is_default ? " · Default" : ""}
+                        {model.installed ? "" : " · Not installed"}
+                      </option>
+                    ))}
+                  </select>
+
+                  <span
+                    className="material-symbols-outlined pointer-events-none absolute right-1 text-title-sm text-light-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    expand_more
+                  </span>
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -1528,7 +1744,11 @@ export default function AiChat() {
               ) : (
                 <button
                   type="submit"
-                  disabled={sending || !input.trim()}
+                  disabled={
+                    sending ||
+                    !input.trim() ||
+                    !selectedModelAvailable
+                  }
                   className="inline-flex h-10 shrink-0 items-center justify-center gap-gutter-xs rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="font-label text-label-lg">
