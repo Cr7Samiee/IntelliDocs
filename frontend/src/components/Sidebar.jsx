@@ -40,8 +40,8 @@ function SidebarNavGroup({ links, onNavigate }) {
       className={({ isActive }) =>
         `${itemBase} ${
           isActive
-            ? "bg-light-surface-container-low text-light-primary"
-            : "text-light-on-surface-variant hover:bg-light-surface-container-low/60 hover:text-light-on-surface"
+            ? "bg-light-primary/15 text-light-primary ring-1 ring-light-primary/30"
+            : "text-light-on-surface-variant hover:bg-light-surface-container-high/70 hover:text-light-on-surface"
         }`
       }
     >
@@ -91,13 +91,13 @@ export default function Sidebar({ open, onNavigate }) {
       id="sidebar"
       className={`${
         open ? "flex translate-x-0" : "hidden lg:flex"
-      } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant/60 bg-light-surface-container-lowest lg:static lg:z-auto lg:h-full lg:translate-x-0`}
+      } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant bg-light-surface-container-low lg:static lg:z-auto lg:h-full lg:translate-x-0`}
     >
       <div>
         <NavLink
           to="/dashboard"
           onClick={onNavigate}
-          className="flex h-16 items-center gap-gutter-sm border-b border-light-outline-variant/40 px-gutter-lg"
+          className="flex h-16 items-center gap-gutter-sm border-b border-light-outline-variant px-gutter-lg"
         >
           <BrandMark />
           <span className="font-headline text-headline-sm tracking-tight text-light-on-surface">

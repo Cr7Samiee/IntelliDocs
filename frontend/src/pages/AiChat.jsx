@@ -7,6 +7,7 @@ import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 
+import { withTokenRefresh } from "../services/api";
 import {
   fetchConversations,
   fetchConversation,
@@ -96,6 +97,22 @@ export default function AiChat() {
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [documentContext, setDocumentContext] =
     useState(initialDocContext);
+
+  // Keep the chat document context aligned with the ?doc= link once
+  // documents finish loading or the query parameter changes.
+  useEffect(() => {
+    if (!requestedDocId) return;
+
+    const requestedDoc = documents.find(
+      (doc) =>
+        doc.id === requestedDocId &&
+        doc.status === "Completed",
+    );
+
+    if (requestedDoc) {
+      setDocumentContext(requestedDoc.id);
+    }
+  }, [requestedDocId, documents]);
   const [input, setInput] = useState("");
   const [selectedModel, setSelectedModel] = useState(
     DEFAULT_AI_MODEL_ID,
@@ -206,13 +223,9 @@ export default function AiChat() {
 
   async function loadConversations(selectFirst = true) {
     try {
-      const token = await getToken();
-
-      if (!token) {
-        throw new Error("Authentication token unavailable.");
-      }
-
-      const result = await fetchConversations(token);
+      const result = await withTokenRefresh(getToken, (token) =>
+        fetchConversations(token),
+      );
 
       const conversations = (result.conversations || []).map(
         mapConversation,
@@ -452,15 +465,8 @@ export default function AiChat() {
       try {
         setLoadingMessages(true);
 
-        const token = await getToken();
-
-        if (!token) {
-          throw new Error("Authentication token unavailable.");
-        }
-
-        const result = await fetchConversation(
-          token,
-          selectedChatId,
+        const result = await withTokenRefresh(getToken, (token) =>
+          fetchConversation(token, selectedChatId),
         );
 
         if (cancelled) return;
@@ -532,9 +538,9 @@ export default function AiChat() {
     event.stopPropagation();
 
     try {
-      const token = await getToken();
-
-      await deleteConversation(token, chatId);
+      await withTokenRefresh(getToken, (token) =>
+        deleteConversation(token, chatId),
+      );
 
       const remaining = chats.filter(
         (chat) => chat.id !== chatId,
@@ -571,11 +577,11 @@ export default function AiChat() {
     const nextPinned = !chat.pinned;
 
     try {
-      const token = await getToken();
-
-      await updateConversation(token, chat.id, {
-        pinned: nextPinned,
-      });
+      await withTokenRefresh(getToken, (token) =>
+        updateConversation(token, chat.id, {
+          pinned: nextPinned,
+        }),
+      );
 
       setChats((prev) =>
         prev.map((item) =>
@@ -628,15 +634,11 @@ export default function AiChat() {
     }
 
     try {
-      const token = await getToken();
-
-      if (!token) {
-        throw new Error("Authentication token unavailable.");
-      }
-
-      const result = await updateConversation(token, chat.id, {
-        title,
-      });
+      const result = await withTokenRefresh(getToken, (token) =>
+        updateConversation(token, chat.id, {
+          title,
+        }),
+      );
 
       setChats((prev) =>
         prev.map((item) =>

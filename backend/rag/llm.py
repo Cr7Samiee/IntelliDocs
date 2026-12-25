@@ -23,6 +23,9 @@ OLLAMA_REQUEST_TIMEOUT = float(
     os.getenv("OLLAMA_REQUEST_TIMEOUT", "3.0")
 )
 
+# Explicit context window so long prompts are not silently truncated.
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+
 
 def list_installed_models() -> set[str]:
     """
@@ -97,6 +100,7 @@ def _build_llm(model_id: str) -> ChatOllama:
     return ChatOllama(
         model=model_id,
         temperature=0,
+        num_ctx=OLLAMA_NUM_CTX,
         base_url=OLLAMA_BASE_URL,
     )
 

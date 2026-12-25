@@ -63,40 +63,40 @@
     --color-warning-container: 120 53 15;
     --color-on-warning-container: 254 243 199;
 
-    --color-primary: 195 192 255;
-    --color-on-primary: 29 0 165;
-    --color-primary-container: 168 164 255;
-    --color-on-primary-container: 29 0 165;
-    --color-secondary: 195 192 255;
-    --color-on-secondary: 42 39 106;
-    --color-secondary-container: 65 63 130;
-    --color-on-secondary-container: 176 174 249;
+    --color-primary: 139 92 246;
+    --color-on-primary: 255 255 255;
+    --color-primary-container: 168 85 247;
+    --color-on-primary-container: 255 255 255;
+    --color-secondary: 168 85 247;
+    --color-on-secondary: 255 255 255;
+    --color-secondary-container: 139 92 246;
+    --color-on-secondary-container: 255 255 255;
     --color-tertiary: 255 182 149;
     --color-on-tertiary: 87 31 0;
     --color-tertiary-container: 164 65 0;
     --color-on-tertiary-container: 255 210 190;
-    --color-error: 255 180 171;
-    --color-on-error: 105 0 5;
-    --color-error-container: 147 0 10;
-    --color-on-error-container: 255 218 214;
-    --color-background: 19 18 27;
-    --color-on-background: 228 225 238;
-    --color-surface: 19 18 27;
-    --color-surface-dim: 19 18 27;
-    --color-surface-bright: 57 56 66;
-    --color-surface-container-lowest: 14 13 22;
-    --color-surface-container-low: 27 27 36;
-    --color-surface-container: 31 31 40;
-    --color-surface-container-high: 42 41 51;
-    --color-surface-container-highest: 53 52 62;
-    --color-on-surface: 228 225 238;
-    --color-surface-variant: 70 69 85;
-    --color-on-surface-variant: 199 196 216;
-    --color-outline: 145 143 161;
-    --color-outline-variant: 70 69 85;
-    --color-inverse-surface: 228 225 238;
-    --color-inverse-on-surface: 48 47 57;
-    --color-inverse-primary: 77 68 227;
+    --color-error: 248 113 113;
+    --color-on-error: 69 10 10;
+    --color-error-container: 127 29 29;
+    --color-on-error-container: 254 226 226;
+    --color-background: 11 11 15;
+    --color-on-background: 255 255 255;
+    --color-surface: 11 11 15;
+    --color-surface-dim: 11 11 15;
+    --color-surface-bright: 39 39 42;
+    --color-surface-container-lowest: 24 24 31;
+    --color-surface-container-low: 17 17 22;
+    --color-surface-container: 24 24 31;
+    --color-surface-container-high: 32 32 41;
+    --color-surface-container-highest: 39 39 48;
+    --color-on-surface: 255 255 255;
+    --color-surface-variant: 39 39 42;
+    --color-on-surface-variant: 161 161 170;
+    --color-outline: 63 63 70;
+    --color-outline-variant: 39 39 42;
+    --color-inverse-surface: 255 255 255;
+    --color-inverse-on-surface: 11 11 15;
+    --color-inverse-primary: 139 92 246;
     --color-shadow: 0 0 0;
     --color-scrim: 0 0 0;
   }
@@ -143,7 +143,7 @@
   }
 
   html.dark .scrollbar-subtle {
-    scrollbar-color: #464555 transparent;
+    scrollbar-color: #27272A transparent;
   }
 }
 

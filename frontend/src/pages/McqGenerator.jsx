@@ -9,7 +9,7 @@ import { getMcqsForDocument } from "../data/aiContent";
 export default function McqGenerator() {
   const showToast = useToast();
   const [searchParams] = useSearchParams();
-  const { documents, preferences } = useWorkspace();
+  const { documents, documentsLoading, preferences } = useWorkspace();
 
   const indexedDocuments = useMemo(
     () => documents.filter((doc) => doc.status === "Completed"),
@@ -107,7 +107,21 @@ export default function McqGenerator() {
           )}
         </header>
 
-        {!activeDoc ? (
+        {documentsLoading && indexedDocuments.length === 0 ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-col items-center justify-center gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center"
+          >
+            <span
+              className="h-8 w-8 animate-spin rounded-full border-4 border-light-surface-container border-t-light-primary"
+              aria-hidden="true"
+            />
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              Loading your documents...
+            </p>
+          </div>
+        ) : !activeDoc ? (
           <div className="flex flex-col items-center justify-center gap-gutter-md rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center">
             <span className="material-symbols-outlined text-headline-lg text-light-primary" aria-hidden="true">
               quiz
@@ -127,11 +141,11 @@ export default function McqGenerator() {
           </div>
         ) : (
           <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12">
-            <aside className="flex flex-col gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm lg:col-span-4">
+            <aside className="flex flex-col gap-gutter-md rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg shadow-sm lg:col-span-4">
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="mcq-doc-select"
-                  className="font-label text-label-md text-light-on-surface"
+                  className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant"
                 >
                   Source Document
                 </label>
@@ -150,10 +164,10 @@ export default function McqGenerator() {
                 </Select>
               </div>
 
-              <div className="flex flex-col gap-gutter-xs">
+              <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant pt-gutter-md">
                 <label
                   htmlFor="mcq-count-select"
-                  className="font-label text-label-md text-light-on-surface"
+                  className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant"
                 >
                   Question Count
                 </label>
@@ -174,10 +188,10 @@ export default function McqGenerator() {
                 </Select>
               </div>
 
-              <div className="flex flex-col gap-gutter-xs">
+              <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant pt-gutter-md">
                 <label
                   htmlFor="mcq-difficulty-select"
-                  className="font-label text-label-md text-light-on-surface"
+                  className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant"
                 >
                   Difficulty Filter
                 </label>

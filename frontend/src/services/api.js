@@ -53,3 +53,32 @@ export async function apiRequest(endpoint, options = {}) {
 
   return response.json();
 }
+
+/**
+ * Execute an authenticated request, refreshing the Clerk token once on HTTP 401.
+ */
+export async function withTokenRefresh(getToken, requestFn, { onToken } = {}) {
+  const token = await getToken();
+
+  if (!token) {
+    throw new Error("Authentication token unavailable.");
+  }
+
+  onToken?.(token);
+
+  try {
+    return await requestFn(token);
+  } catch (error) {
+    if (error?.status !== 401) {
+      throw error;
+    }
+
+    const freshToken = await getToken({ skipCache: true }).catch(() => null);
+    if (!freshToken) {
+      throw error;
+    }
+
+    onToken?.(freshToken);
+    return requestFn(freshToken);
+  }
+}
