@@ -23,7 +23,8 @@ const statIcon =
 export default function Dashboard() {
   const navigate = useNavigate();
   const showToast = useToast();
-  const { documents, uploadDocuments, deleteDocument } = useWorkspace();
+  const { documents, documentsLoading, uploadDocuments, deleteDocument } =
+    useWorkspace();
 
   // Clerk user information
   const { isLoaded, user } = useUser();
@@ -39,6 +40,7 @@ export default function Dashboard() {
     user?.primaryEmailAddress?.emailAddress || "";
 
   const uploadInputRef = useRef(null);
+  const uploadAbortRef = useRef(null);
   const menuContainerRef = useRef(null);
 
   const [search, setSearch] = useState("");
@@ -46,12 +48,16 @@ export default function Dashboard() {
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
   const [backendStatus, setBackendStatus] = useState("Checking...");
   const [stats, setStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState(null);
 
   // Fetch dashboard statistics from the authenticated backend.
   const fetchStats = useCallback(async () => {
     if (!isSignedIn || !clerkLoaded) return;
 
     try {
+      setStatsLoading(true);
       const token = await getToken();
       if (!token) {
         throw new Error("Unable to obtain authentication token.");
@@ -61,6 +67,8 @@ export default function Dashboard() {
       setStats(data);
     } catch (error) {
       console.error("Failed to fetch dashboard stats:", error);
+    } finally {
+      setStatsLoading(false);
     }
   }, [isSignedIn, clerkLoaded, getToken]);
 
@@ -140,30 +148,56 @@ export default function Dashboard() {
   });
 
   function openUploadPicker() {
+    if (uploading) return;
     uploadInputRef.current?.click();
   }
 
-  function handleFileSelected(event) {
-    const added = uploadDocuments(event.target.files);
+  function cancelUpload() {
+    uploadAbortRef.current?.abort();
+  }
 
-    if (added.length > 0) {
-      const label =
-        added.length === 1
-          ? added[0].name
-          : `${added.length} documents`;
+  async function handleFileSelected(event) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+
+    if (files.length === 0 || uploading) return;
+
+    const label =
+      files.length === 1 ? files[0].name : `${files.length} documents`;
+
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    try {
+      setUploading(true);
+      showToast(`Uploading ${label}...`);
+
+      await uploadDocuments(files, { signal: controller.signal });
+      await fetchStats();
 
       showToast(`Uploaded ${label}. Indexing in progress...`);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        showToast("Upload cancelled.");
+        await fetchStats();
+      } else {
+        console.error("Upload failed:", error);
+        showToast(error.message || "Upload failed.");
+      }
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      setUploading(false);
     }
-
-    event.target.value = "";
   }
 
   const quickActions = [
     {
       id: "upload",
-      label: "Upload PDF",
+      label: "Upload Document",
       description: "Index a new document",
-      icon: "picture_as_pdf",
+      icon: "upload_file",
     },
     {
       id: "chat",
@@ -221,7 +255,7 @@ export default function Dashboard() {
       <input
         ref={uploadInputRef}
         type="file"
-        accept=".pdf,.docx,.txt,.md"
+        accept=".pdf,.docx,.pptx,.txt,.md"
         multiple
         className="hidden"
         onChange={handleFileSelected}
@@ -258,23 +292,48 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div className="shrink-0">
+          <div className="flex shrink-0 items-center gap-gutter-sm">
             <button
               type="button"
               onClick={openUploadPicker}
-              className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+              disabled={uploading}
+              className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <span
-                className="material-symbols-outlined text-title-lg"
-                aria-hidden="true"
-              >
-                upload_file
-              </span>
+              {uploading ? (
+                <span
+                  className="h-4 w-4 animate-spin rounded-full border-2 border-light-on-primary/30 border-t-light-on-primary"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  className="material-symbols-outlined text-title-lg"
+                  aria-hidden="true"
+                >
+                  upload_file
+                </span>
+              )}
 
               <span className="font-label text-label-lg">
-                Upload Document
+                {uploading ? "Uploading..." : "Upload Document"}
               </span>
             </button>
+
+            {uploading && (
+              <button
+                type="button"
+                onClick={cancelUpload}
+                aria-label="Cancel upload"
+                className="inline-flex items-center justify-center gap-gutter-xs rounded border border-light-error/50 bg-light-error-container/40 px-gutter-md py-gutter-sm text-light-error transition-colors duration-state-change hover:bg-light-error-container"
+              >
+                <span
+                  className="material-symbols-outlined text-title-lg"
+                  aria-hidden="true"
+                >
+                  close
+                </span>
+                <span className="font-label text-label-md">Cancel</span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -416,7 +475,21 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {showEmptyState || documents.length === 0 ? (
+            {(documentsLoading || statsLoading) && documents.length === 0 ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex w-full flex-col items-center justify-center gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl text-center"
+              >
+                <span
+                  className="h-8 w-8 animate-spin rounded-full border-4 border-light-surface-container border-t-light-primary"
+                  aria-hidden="true"
+                />
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Loading your documents...
+                </p>
+              </div>
+            ) : showEmptyState || documents.length === 0 ? (
               <div className="flex w-full flex-col items-center justify-center gap-gutter-md rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary">
                   <span
@@ -433,7 +506,7 @@ export default function Dashboard() {
                   </h3>
 
                   <p className="font-body text-body-md text-light-on-surface-variant">
-                    Upload your first PDF, lecture note, or research paper to ask AI questions with
+                    Upload your first PDF, PowerPoint, lecture note, or research paper to ask AI questions with
                     source citations.
                   </p>
                 </div>
@@ -441,17 +514,25 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={openUploadPicker}
-                  className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container"
+                  disabled={uploading}
+                  className="inline-flex items-center justify-center gap-gutter-sm rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary shadow-sm transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  <span
-                    className="material-symbols-outlined text-title-lg"
-                    aria-hidden="true"
-                  >
-                    upload_file
-                  </span>
+                  {uploading ? (
+                    <span
+                      className="h-4 w-4 animate-spin rounded-full border-2 border-light-on-primary/30 border-t-light-on-primary"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className="material-symbols-outlined text-title-lg"
+                      aria-hidden="true"
+                    >
+                      upload_file
+                    </span>
+                  )}
 
                   <span className="font-label text-label-lg">
-                    Upload Your First Document
+                    {uploading ? "Uploading..." : "Upload Your First Document"}
                   </span>
                 </button>
               </div>
@@ -488,11 +569,15 @@ export default function Dashboard() {
                   <tbody className="divide-y divide-light-outline-variant/40">
                     {visibleDocuments.map((document) => {
                       const isMenuOpen = openMenuDocId === document.id;
+                      const isDeleting = deletingDocId === document.id;
 
                       return (
                         <tr
                           key={document.id}
-                          className="transition-colors duration-state-change hover:bg-light-surface-container-low/40"
+                          aria-busy={isDeleting}
+                          className={`transition-colors duration-state-change hover:bg-light-surface-container-low/40 ${
+                            isDeleting ? "opacity-60" : ""
+                          }`}
                         >
                           <td className="px-gutter-md py-gutter-md text-light-on-surface">
                             <Link
@@ -520,10 +605,24 @@ export default function Dashboard() {
                           </td>
 
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md">
-                            <StatusBadge
-                              variant={getStatusVariant(document.status)}
-                              label={formatStatus(document.status)}
-                            />
+                            {isDeleting ? (
+                              <span
+                                role="status"
+                                aria-live="polite"
+                                className="inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface-variant"
+                              >
+                                <span
+                                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+                                  aria-hidden="true"
+                                />
+                                Deleting...
+                              </span>
+                            ) : (
+                              <StatusBadge
+                                variant={getStatusVariant(document.status)}
+                                label={formatStatus(document.status)}
+                              />
+                            )}
                           </td>
 
                           <td className="relative whitespace-nowrap px-gutter-md py-gutter-md text-right">
@@ -531,13 +630,14 @@ export default function Dashboard() {
                               type="button"
                               aria-expanded={isMenuOpen}
                               aria-haspopup="menu"
+                              disabled={isDeleting}
                               onClick={() =>
                                 setOpenMenuDocId((prev) =>
                                   prev === document.id ? null : document.id
                                 )
                               }
                               aria-label={`Document actions for ${document.name}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                                 more_horiz
@@ -597,12 +697,33 @@ export default function Dashboard() {
                                 <button
                                   type="button"
                                   role="menuitem"
-                                  onClick={() => {
+                                  disabled={isDeleting}
+                                  onClick={async () => {
                                     setOpenMenuDocId(null);
-                                    deleteDocument(document.id);
-                                    showToast(`Deleted ${document.name}.`);
+
+                                    if (
+                                      !window.confirm(
+                                        `Delete "${document.name}" permanently?`
+                                      )
+                                    ) {
+                                      return;
+                                    }
+
+                                    try {
+                                      setDeletingDocId(document.id);
+                                      showToast(`Deleting ${document.name}...`);
+                                      await deleteDocument(document.id);
+                                      await fetchStats();
+                                      showToast(`Deleted ${document.name}.`);
+                                    } catch (error) {
+                                      showToast(
+                                        error.message || "Document deletion failed."
+                                      );
+                                    } finally {
+                                      setDeletingDocId(null);
+                                    }
                                   }}
-                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-error hover:bg-light-error-container/40"
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-error hover:bg-light-error-container/40 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                                     delete
@@ -651,7 +772,8 @@ export default function Dashboard() {
                   key={action.label}
                   type="button"
                   onClick={() => runQuickAction(action.id)}
-                  className="flex w-full items-center justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md text-left shadow-sm transition-colors duration-state-change ease-state-change hover:border-light-primary hover:bg-light-surface-container-low/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                  disabled={action.id === "upload" && uploading}
+                  className="flex w-full items-center justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md text-left shadow-sm transition-colors duration-state-change ease-state-change hover:border-light-primary hover:bg-light-surface-container-low/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <div className="flex min-w-0 items-center gap-gutter-md">
                     <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded bg-light-surface-container-low text-light-primary">

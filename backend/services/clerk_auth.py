@@ -40,11 +40,6 @@ def get_current_user(
     token = credentials.credentials
 
     try:
-        # Diagnostic information (never print the token)
-        header = jwt.get_unverified_header(token)
-        print("Clerk JWT algorithm:", header.get("alg"))
-        print("Clerk JWT key ID:", header.get("kid"))
-
         # Retrieve Clerk signing key
         signing_key = get_jwks_client().get_signing_key_from_jwt(token)
 

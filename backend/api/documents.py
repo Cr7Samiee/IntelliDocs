@@ -25,7 +25,7 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 BUCKET_NAME = "documents"
 MAX_FILE_SIZE = 50 * 1024 * 1024
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md"}
 
 
 # ==============================
@@ -90,7 +90,7 @@ async def upload_document(
     if not filename or extension not in SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF, DOCX, TXT and MD files are supported.",
+            detail="Only PDF, DOCX, PPTX, TXT and MD files are supported.",
         )
 
     try:
@@ -219,6 +219,102 @@ async def upload_document(
 
     finally:
         await file.close()
+
+
+# ==============================
+# GET DOCUMENT CONTENT
+# ==============================
+
+@router.get("/{document_id}/content")
+def get_document_content(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return a document's extracted content and a signed original-file URL."""
+
+    clerk_user_id = current_user["clerk_user_id"]
+
+    try:
+        document_response = (
+            supabase.table("documents")
+            .select("id, filename, file_type, status, file_path, created_at")
+            .eq("id", document_id)
+            .eq("user_id", clerk_user_id)
+            .execute()
+        )
+
+        if not document_response.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found.",
+            )
+
+        document = document_response.data[0]
+
+        chunks_response = (
+            supabase.table("document_chunks")
+            .select("chunk_index, content")
+            .eq("document_id", document_id)
+            .order("chunk_index")
+            .execute()
+        )
+
+        chunks = chunks_response.data or []
+
+        file_url = None
+        storage_path = document.get("file_path")
+
+        if (
+            storage_path
+            and storage_path.startswith(f"{clerk_user_id}/")
+        ):
+            try:
+                signed = supabase.storage.from_(BUCKET_NAME).create_signed_url(
+                    storage_path,
+                    3600,
+                )
+                if isinstance(signed, dict):
+                    file_url = signed.get("signedURL") or signed.get("signedUrl")
+                else:
+                    file_url = signed
+            except Exception as url_error:
+                print("Signed URL error:", repr(url_error))
+
+        content = "\n\n".join(
+            chunk["content"]
+            for chunk in chunks
+            if chunk.get("content")
+        )
+
+        return {
+            "success": True,
+            "document": {
+                "id": document["id"],
+                "filename": document["filename"],
+                "file_type": document["file_type"],
+                "status": document["status"],
+                "created_at": document.get("created_at"),
+            },
+            "content": content,
+            "chunks": [
+                {
+                    "chunk_index": chunk.get("chunk_index"),
+                    "content": chunk.get("content", ""),
+                }
+                for chunk in chunks
+            ],
+            "file_url": file_url,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        print("Document content error:", repr(error))
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to load document content.",
+        )
 
 
 # ==============================

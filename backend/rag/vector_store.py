@@ -33,7 +33,7 @@ def store_document_chunks(
 
         records.append({
             "document_id": document_id,
-            "content": chunk.page_content,
+            "content": chunk.page_content.replace("\x00", ""),
             "embedding": embedding,
             "chunk_index": index,
         })
