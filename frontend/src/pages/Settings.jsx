@@ -490,7 +490,7 @@ export default function Settings() {
                   <ToggleRow
                     id="notif-indexing"
                     label="Document Indexing Complete"
-                    description="Notify when uploaded PDFs, DOCX, or notes finish embedding into pgvector."
+                    description="Notify when uploaded PDFs, DOCX, PPTX, or notes finish embedding into pgvector."
                     checked={preferences.notifications.indexingComplete}
                     onChange={(value) =>
                       updatePreferences({ notifications: { indexingComplete: value } })

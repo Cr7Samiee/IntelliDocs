@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
+import MarkdownMessage from "../components/MarkdownMessage";
 import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
@@ -921,6 +922,19 @@ export default function AiChat() {
     copyToClipboard(text, `${label} copied to clipboard.`);
   }
 
+  function downloadMessageMarkdown(text) {
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "intellidocs-response.md";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast("Response downloaded as Markdown.");
+  }
+
   function copyConversation() {
     if (messages.length === 0) {
       showToast("There are no messages to copy.");
@@ -1237,10 +1251,8 @@ export default function AiChat() {
                     key={message.id}
                     className="flex flex-col items-start gap-gutter-sm"
                   >
-                    <div className="flex max-w-[85%] flex-col gap-gutter-sm rounded-md border border-light-outline-variant/50 bg-light-surface-container-low p-gutter-md">
-                      <p className="whitespace-pre-wrap text-pretty font-body text-body-md leading-relaxed text-light-on-surface">
-                        {message.text}
-                      </p>
+                    <div className="flex w-full max-w-[92%] min-w-0 flex-col gap-gutter-sm rounded-md border border-light-outline-variant/50 bg-light-surface-container-low p-gutter-md">
+                      <MarkdownMessage text={message.text} />
 
                       {preferences.ai.showCitations &&
                         message.sources?.length > 0 && (
@@ -1349,6 +1361,21 @@ export default function AiChat() {
                           </span>
 
                           Copy
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadMessageMarkdown(message.text)
+                          }
+                          aria-label="Download response as Markdown file"
+                          className="inline-flex items-center gap-1 rounded px-gutter-xs py-0.5 font-label text-label-sm text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container-lowest hover:text-light-on-surface"
+                        >
+                          <span className="material-symbols-outlined text-title-sm" aria-hidden="true">
+                            download
+                          </span>
+
+                          Download .md
                         </button>
                       </div>
                     </div>

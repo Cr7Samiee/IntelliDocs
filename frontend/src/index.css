@@ -146,3 +146,18 @@
     scrollbar-color: #464555 transparent;
   }
 }
+
+.markdown-code .hljs {
+  background: transparent;
+  padding: 0;
+  color: #e6edf3;
+}
+
+.markdown-code pre::-webkit-scrollbar {
+  height: 8px;
+}
+
+.markdown-code pre::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: #30363d;
+}

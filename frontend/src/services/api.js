@@ -19,6 +19,13 @@ export async function apiRequest(endpoint, options = {}) {
       headers,
     });
   } catch (cause) {
+    if (cause?.name === "AbortError") {
+      const error = new Error("Request cancelled.");
+      error.name = "AbortError";
+      error.cause = cause;
+      throw error;
+    }
+
     const error = new Error("Network error. Check your connection and try again.");
     error.cause = cause;
     throw error;

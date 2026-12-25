@@ -1,7 +1,26 @@
 
+import re
+
 from rag.embeddings import embed_query
 from rag.vector_store import search_similar_chunks
 from rag.generator import generate_answer
+
+
+GENERATION_INTENT_RE = re.compile(
+    r"\b(?:write|generate|create|make|build|implement|code|example|sample|program|function|script|file)\b",
+    re.IGNORECASE,
+)
+CODE_OR_MARKDOWN_TERM_RE = re.compile(
+    r"(?:\b(?:code|c\+\+|cpp|python|java|javascript|typescript|html|css|sql|bash|shell|markdown|readme|md|program|function|script|algorithm)\b|\.md\b)",
+    re.IGNORECASE,
+)
+
+
+def is_code_or_markdown_request(question: str) -> bool:
+    return bool(
+        GENERATION_INTENT_RE.search(question)
+        and CODE_OR_MARKDOWN_TERM_RE.search(question)
+    )
 
 
 def ask_question(
@@ -30,6 +49,20 @@ def ask_question(
     )
 
     if not retrieved_chunks:
+        if is_code_or_markdown_request(question):
+            answer = generate_answer(
+                question=question,
+                context=(
+                    "No document excerpts were retrieved. This is a general "
+                    "code or Markdown file generation request, so produce a "
+                    "complete, self-contained result."
+                ),
+            )
+            return {
+                "answer": answer,
+                "sources": [],
+            }
+
         return {
             "answer": "No relevant information was found in the uploaded documents.",
             "sources": [],

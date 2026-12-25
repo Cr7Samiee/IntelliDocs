@@ -3,6 +3,7 @@ export const DOCUMENTS = [];
 export const FILE_ICONS = {
   PDF: "picture_as_pdf",
   DOCX: "article",
+  PPTX: "slideshow",
   TXT: "notes",
   MD: "markdown",
 };

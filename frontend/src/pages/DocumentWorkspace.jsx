@@ -1,75 +1,119 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
+import MarkdownMessage from "../components/MarkdownMessage";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { getMcqsForDocument, getSummaryForDocument } from "../data/aiContent";
 import { FILE_ICONS } from "../data/documents";
+import { fetchDocumentContent } from "../services/documents";
 
 const toolbarButton =
-  "inline-flex h-8 w-8 items-center justify-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-on-surface";
-
-function SourceButton({ icon, label, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="inline-flex items-center gap-gutter-xs rounded border border-light-primary/40 bg-light-surface-container-lowest px-gutter-sm py-gutter-xs text-light-primary transition-colors duration-state-change hover:bg-light-primary hover:text-light-on-primary"
-    >
-      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="font-label text-label-md">{label}</span>
-    </button>
-  );
-}
+  "inline-flex h-8 w-8 items-center justify-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-on-surface disabled:cursor-not-allowed disabled:opacity-40";
 
 export default function DocumentWorkspace() {
   const { documentId } = useParams();
   const navigate = useNavigate();
   const showToast = useToast();
+  const { getToken } = useAuth();
   const { documents, preferences } = useWorkspace();
 
-  const document = useMemo(
-    () => documents.find((item) => item.id === documentId) ?? null,
-    [documents, documentId],
-  );
+  const workspaceDocument =
+    documents.find((item) => item.id === documentId) ?? null;
 
-  const [currentPage, setCurrentPage] = useState(4);
+  const [contentState, setContentState] = useState({
+    loading: true,
+    error: null,
+    data: null,
+  });
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [currentZoom, setCurrentZoom] = useState(100);
+  const [viewMode, setViewMode] = useState("original");
   const [assistantTab, setAssistantTab] = useState("chat");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
-  const [highlighted, setHighlighted] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizChecked, setQuizChecked] = useState(false);
 
   const questionInputRef = useRef(null);
-  const sectionRef = useRef(null);
-  const tableRef = useRef(null);
-  const highlightTimerRef = useRef(null);
 
-  const summary = useMemo(() => getSummaryForDocument(document), [document]);
-  const mcqs = useMemo(() => getMcqsForDocument(document, 3, "all"), [document]);
+  const loadedDocument = contentState.data?.document ?? null;
 
-  useEffect(() => () => window.clearTimeout(highlightTimerRef.current), []);
+  const currentDocument =
+    workspaceDocument ??
+    (loadedDocument
+      ? {
+          id: loadedDocument.id,
+          name: loadedDocument.filename,
+          type: (loadedDocument.file_type || "").toUpperCase(),
+          status:
+            loadedDocument.status === "processed"
+              ? "Completed"
+              : loadedDocument.status,
+        }
+      : null);
 
-  function changePage(delta) {
-    setCurrentPage((page) => Math.max(1, Math.min(18, page + delta)));
-  }
+  const documentName =
+    currentDocument?.name || loadedDocument?.filename || "Document";
+  const documentType =
+    currentDocument?.type ||
+    (loadedDocument?.file_type || "").toUpperCase();
+  const isPdf = documentType === "PDF";
+  const fileUrl = contentState.data?.file_url || null;
+  const documentContent = contentState.data?.content || "";
+
+  const summary = getSummaryForDocument(currentDocument);
+  const mcqs = getMcqsForDocument(currentDocument, 3, "all");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    setContentState({ loading: true, error: null, data: null });
+
+    async function loadContent() {
+      try {
+        const token = await getToken();
+
+        if (!token) {
+          throw new Error("Authentication token unavailable.");
+        }
+
+        const data = await fetchDocumentContent(token, documentId, {
+          signal: controller.signal,
+        });
+
+        if (!cancelled) {
+          setContentState({ loading: false, error: null, data });
+        }
+      } catch (error) {
+        if (cancelled || error.name === "AbortError") return;
+
+        setContentState({
+          loading: false,
+          error: error.message || "Unable to load document.",
+          data: null,
+        });
+      }
+    }
+
+    loadContent();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [documentId, getToken, reloadKey]);
+
+  useEffect(() => {
+    setCurrentZoom(100);
+    setViewMode("original");
+  }, [documentId]);
 
   function changeZoom(delta) {
     setCurrentZoom((zoom) => Math.max(70, Math.min(150, zoom + delta)));
-  }
-
-  function highlightCitation(targetId, pageNumber) {
-    setCurrentPage(pageNumber);
-    const target = targetId === "section-2-1" ? sectionRef.current : tableRef.current;
-    target?.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlighted(targetId);
-    window.clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = window.setTimeout(() => setHighlighted(null), 1800);
-    showToast(`Jumped to Page ${pageNumber} citation.`);
   }
 
   function fillPrompt(text) {
@@ -105,7 +149,7 @@ export default function DocumentWorkspace() {
         chevron_right
       </span>
       <span className="truncate font-title text-title-sm text-light-on-surface">
-        {document.name}
+        {documentName}
       </span>
     </nav>
   );
@@ -115,7 +159,7 @@ export default function DocumentWorkspace() {
       <main className="grid flex-1 grid-cols-1 items-stretch gap-gutter-lg p-gutter-md lg:grid-cols-12 lg:p-gutter-lg">
         <section
           aria-label="Document viewer"
-          className="flex flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-7"
+          className="flex min-h-[70vh] flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-7"
         >
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-md py-gutter-sm">
             <div className="flex min-w-0 items-center gap-gutter-sm">
@@ -123,183 +167,192 @@ export default function DocumentWorkspace() {
                 className="material-symbols-outlined shrink-0 text-title-lg text-light-primary"
                 aria-hidden="true"
               >
-                {FILE_ICONS[document.type] ?? "picture_as_pdf"}
+                {FILE_ICONS[documentType] ?? "description"}
               </span>
-              <h1 className="truncate font-title text-title-sm text-light-on-surface">
-                {document.name}
-              </h1>
+              <div className="min-w-0">
+                <h1 className="truncate font-title text-title-sm text-light-on-surface">
+                  {documentName}
+                </h1>
+                {documentType && (
+                  <p className="font-mono text-mono-sm uppercase text-light-on-surface-variant">
+                    {documentType}
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-gutter-md">
-              <div className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  onClick={() => changePage(-1)}
-                  aria-label="Previous page"
-                  className={toolbarButton}
+            <div className="flex flex-wrap shrink-0 items-center gap-gutter-sm">
+              {isPdf && fileUrl && !contentState.loading && !contentState.error && (
+                <div
+                  role="group"
+                  aria-label="PDF view mode"
+                  className="inline-flex items-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs"
                 >
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    chevron_left
-                  </span>
-                </button>
-                <span className="px-gutter-xs font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                  Page {currentPage} of 18
-                </span>
-                <button
-                  type="button"
-                  onClick={() => changePage(1)}
-                  aria-label="Next page"
-                  className={toolbarButton}
-                >
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    chevron_right
-                  </span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("original")}
+                    aria-pressed={viewMode === "original"}
+                    className={`rounded-sm px-gutter-sm py-gutter-xs font-label text-label-sm ${
+                      viewMode === "original"
+                        ? "bg-light-surface-container-low text-light-primary"
+                        : "text-light-on-surface-variant hover:text-light-on-surface"
+                    }`}
+                  >
+                    Original PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("text")}
+                    aria-pressed={viewMode === "text"}
+                    className={`rounded-sm px-gutter-sm py-gutter-xs font-label text-label-sm ${
+                      viewMode === "text"
+                        ? "bg-light-surface-container-low text-light-primary"
+                        : "text-light-on-surface-variant hover:text-light-on-surface"
+                    }`}
+                  >
+                    Extracted Text
+                  </button>
+                </div>
+              )}
 
-              <div className="h-5 w-px bg-light-outline-variant/60" aria-hidden="true" />
+              {!(isPdf && fileUrl && viewMode === "original") && (
+                <div className="flex items-center gap-gutter-xs">
+                  <button
+                    type="button"
+                    onClick={() => changeZoom(-10)}
+                    aria-label="Zoom out"
+                    className={toolbarButton}
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      remove
+                    </span>
+                  </button>
+                  <span className="px-gutter-xs font-mono text-mono-sm tabular-nums text-light-on-surface">
+                    {currentZoom}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => changeZoom(10)}
+                    aria-label="Zoom in"
+                    className={toolbarButton}
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      add
+                    </span>
+                  </button>
+                </div>
+              )}
 
-              <div className="flex items-center gap-gutter-xs">
-                <button
-                  type="button"
-                  onClick={() => changeZoom(-10)}
-                  aria-label="Zoom out"
-                  className={toolbarButton}
+              {fileUrl && (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-gutter-xs rounded border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-sm py-gutter-xs font-label text-label-md text-light-primary hover:bg-light-surface-container-low"
                 >
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    remove
+                    open_in_new
                   </span>
-                </button>
-                <span className="px-gutter-xs font-mono text-mono-sm tabular-nums text-light-on-surface">
-                  {currentZoom}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => changeZoom(10)}
-                  aria-label="Zoom in"
-                  className={toolbarButton}
-                >
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    add
-                  </span>
-                </button>
-              </div>
+                  Original File
+                </a>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-1 justify-center overflow-auto bg-light-surface-container/50 p-gutter-lg">
-            <article
-              style={{
-                transform: `scale(${currentZoom / 100})`,
-                transformOrigin: "top center",
-              }}
-              className="flex h-fit w-full max-w-2xl flex-col gap-gutter-md rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-sm transition-transform duration-150"
-            >
-              <div className="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-sm">
-                <span className="truncate font-mono text-mono-sm text-light-on-surface-variant">
-                  {document.name.toUpperCase()} · {document.type}
-                </span>
-                <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant">
-                  {currentPage}
-                </span>
+          <div className="flex flex-1 flex-col bg-light-surface-container/50">
+            {contentState.loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-1 flex-col items-center justify-center gap-gutter-md p-gutter-xl text-center"
+              >
+                <span
+                  className="h-8 w-8 animate-spin rounded-full border-4 border-light-surface-container border-t-light-primary"
+                  aria-hidden="true"
+                />
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Loading document...
+                </p>
               </div>
-
-              {currentPage === 4 ? (
-                <>
-                  <h2 className="font-headline text-headline-md text-light-on-surface">
-                    2. Retrieval &amp; Embedding Pipeline
+            ) : contentState.error ? (
+              <div
+                role="alert"
+                className="flex flex-1 flex-col items-center justify-center gap-gutter-md p-gutter-xl text-center"
+              >
+                <span
+                  className="material-symbols-outlined text-headline-md text-light-error"
+                  aria-hidden="true"
+                >
+                  error
+                </span>
+                <div className="flex max-w-sm flex-col gap-gutter-xs">
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    Could not load this document
                   </h2>
-                  <p className="text-pretty font-body text-body-md text-light-on-surface">
-                    Modern Retrieval-Augmented Generation (RAG) systems decouple parametric model
-                    memory from verifiable domain knowledge. Rather than relying solely on
-                    pre-trained weights, queries are embedded into a dense vector space and matched
-                    against indexed document chunks stored in pgvector.
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    {contentState.error}
                   </p>
-
-                  <div
-                    ref={sectionRef}
-                    className={`flex flex-col gap-gutter-xs rounded border-l-2 border-light-primary bg-light-surface-container-low p-gutter-md transition-colors duration-state-change ${
-                      highlighted === "section-2-1" ? "ring-2 ring-light-primary" : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-gutter-sm">
-                      <h3 className="font-title text-title-md text-light-primary">
-                        Section 2.1: Supervised Fine-Tuning for Dense Retrieval
-                      </h3>
-                      <span className="rounded-full border border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-sm py-gutter-xs font-label text-label-sm text-light-primary">
-                        Cited Passage
-                      </span>
-                    </div>
-                    <p className="text-pretty font-body text-body-md text-light-on-surface">
-                      Supervised learning is a machine learning approach where models learn from
-                      labeled training data. In our retrieval pipeline, paired query-passage
-                      examples fine-tune the bi-encoder so semantically related technical chunks
-                      cluster closer in cosine space, improving top-5 recall by 18.4% over
-                      zero-shot baselines.
-                    </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((key) => key + 1)}
+                  className="inline-flex items-center gap-gutter-xs rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary"
+                >
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                    refresh
+                  </span>
+                  <span className="font-label text-label-md">Retry</span>
+                </button>
+              </div>
+            ) : isPdf && fileUrl && viewMode === "original" ? (
+              <iframe
+                key={fileUrl}
+                title={documentName}
+                src={`${fileUrl}#view=FitH`}
+                className="min-h-[70vh] w-full flex-1 bg-white"
+              />
+            ) : (
+              <div className="flex-1 overflow-auto p-gutter-lg">
+                <article
+                  style={{
+                    transform: `scale(${currentZoom / 100})`,
+                    transformOrigin: "top center",
+                  }}
+                  className="mx-auto flex h-fit w-full max-w-3xl flex-col gap-gutter-md rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-sm transition-transform duration-150"
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-sm">
+                    <span className="truncate font-mono text-mono-sm text-light-on-surface-variant">
+                      {documentName.toUpperCase()} · {documentType || "FILE"}
+                    </span>
+                    <span className="shrink-0 font-mono text-mono-sm text-light-on-surface-variant">
+                      Extracted Content
+                    </span>
                   </div>
 
-                  <div
-                    ref={tableRef}
-                    className={`flex flex-col gap-gutter-sm rounded border border-light-outline-variant/60 p-gutter-md transition-shadow duration-state-change ${
-                      highlighted === "table-2-1" ? "ring-2 ring-light-primary" : ""
-                    }`}
-                  >
-                    <h3 className="font-title text-title-sm text-light-on-surface">
-                      Table 2.1: Chunking Strategy Benchmarks (512-Token Window)
-                    </h3>
-                    <div className="grid grid-cols-3 gap-gutter-sm border-t border-light-outline-variant/40 pt-gutter-sm text-body-sm">
-                      <span className="font-label text-label-md text-light-on-surface-variant">
-                        Strategy
+                  {documentContent.trim() ? (
+                    documentType === "MD" ? (
+                      <MarkdownMessage text={documentContent} />
+                    ) : (
+                      <p className="whitespace-pre-wrap text-pretty font-body text-body-md leading-relaxed text-light-on-surface">
+                        {documentContent}
+                      </p>
+                    )
+                  ) : (
+                    <div className="flex flex-col items-center gap-gutter-sm py-gutter-xl text-center">
+                      <span
+                        className="material-symbols-outlined text-headline-md text-light-on-surface-variant"
+                        aria-hidden="true"
+                      >
+                        draft
                       </span>
-                      <span className="font-label text-label-md text-light-on-surface-variant">
-                        Recall@5
-                      </span>
-                      <span className="font-label text-label-md text-light-on-surface-variant">
-                        Latency
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface">
-                        Fixed 512 tokens
-                      </span>
-                      <span className="font-body text-body-sm tabular-nums text-light-on-surface">
-                        81.2%
-                      </span>
-                      <span className="font-body text-body-sm tabular-nums text-light-on-surface">
-                        24 ms
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface">
-                        Semantic + 15% overlap
-                      </span>
-                      <span className="font-body text-body-sm font-semibold tabular-nums text-light-primary">
-                        92.6%
-                      </span>
-                      <span className="font-body text-body-sm tabular-nums text-light-on-surface">
-                        29 ms
-                      </span>
+                      <p className="font-body text-body-md text-light-on-surface-variant">
+                        No extracted text is available for this document yet. Try re-indexing it.
+                      </p>
                     </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h2 className="font-headline text-headline-md text-light-on-surface">
-                    Page {currentPage}: Extracted Section Preview
-                  </h2>
-                  <p className="text-pretty font-body text-body-md text-light-on-surface">
-                    {summary?.executive}
-                  </p>
-                  <div className="flex flex-col gap-gutter-sm rounded border border-light-outline-variant/50 bg-light-surface-container-low p-gutter-md">
-                    <h3 className="font-title text-title-sm text-light-primary">
-                      Key Indexed Passages (Page {currentPage})
-                    </h3>
-                    <ul className="flex list-disc flex-col gap-gutter-xs pl-5 font-body text-body-md text-light-on-surface">
-                      {summary?.bullets.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </>
-              )}
-            </article>
+                  )}
+                </article>
+              </div>
+            )}
           </div>
         </section>
 
@@ -320,7 +373,7 @@ export default function DocumentWorkspace() {
             <div className="flex flex-wrap items-center gap-gutter-xs">
               <button
                 type="button"
-                onClick={() => navigate(`/chat?doc=${document.id}`)}
+                onClick={() => navigate(`/chat?doc=${documentId}`)}
                 className="rounded bg-light-primary px-gutter-sm py-gutter-xs text-light-on-primary"
               >
                 <span className="font-label text-label-md">Full Chat</span>
@@ -340,7 +393,7 @@ export default function DocumentWorkspace() {
                 type="button"
                 onClick={() => {
                   setAssistantTab("summary");
-                  showToast(`Showing summary for ${document.name}.`);
+                  showToast(`Showing summary for ${documentName}.`);
                 }}
                 className={`rounded border px-gutter-sm py-gutter-xs font-label text-label-md ${
                   assistantTab === "summary"
@@ -354,7 +407,7 @@ export default function DocumentWorkspace() {
                 type="button"
                 onClick={() => {
                   setAssistantTab("mcqs");
-                  showToast(`Generated ${mcqs.length} MCQs for ${document.name}.`);
+                  showToast(`Generated ${mcqs.length} MCQs for ${documentName}.`);
                 }}
                 className={`rounded border px-gutter-sm py-gutter-xs font-label text-label-md ${
                   assistantTab === "mcqs"
@@ -370,34 +423,18 @@ export default function DocumentWorkspace() {
           {assistantTab === "chat" && (
             <>
               <div className="flex flex-1 flex-col gap-gutter-md overflow-y-auto p-gutter-md">
-                {messages.map((msg) =>
-                  msg.role === "user" ? (
-                    <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[85%] rounded-md bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary">
-                        <p className="font-body text-body-md">{msg.text}</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div key={msg.id} className="flex flex-col items-start gap-gutter-xs">
-                      <div className="flex max-w-[92%] flex-col gap-gutter-sm rounded-md border border-light-outline-variant/50 bg-light-surface-container-low p-gutter-md">
-                        <p className="text-pretty font-body text-body-md text-light-on-surface">
-                          {msg.text}
-                        </p>
-                        {preferences.ai.showCitations && msg.citation && (
-                          <div className="self-start">
-                            <SourceButton
-                              icon={msg.citation.icon}
-                              label={msg.citation.label}
-                              onClick={() =>
-                                highlightCitation(msg.citation.targetId, msg.citation.pageNumber)
-                              }
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ),
+                {messages.length === 0 && (
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Ask a question about this document, or open Full Chat for citations.
+                  </p>
                 )}
+                {messages.map((msg) => (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[85%] rounded-md bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary">
+                      <p className="whitespace-pre-wrap font-body text-body-md">{msg.text}</p>
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <div className="flex flex-col gap-gutter-sm border-t border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md">
@@ -449,7 +486,7 @@ export default function DocumentWorkspace() {
                   Document Summary
                 </h3>
                 <Link
-                  to={`/summaries?doc=${document.id}`}
+                  to={`/summaries?doc=${documentId}`}
                   className="font-label text-label-md text-light-primary hover:underline"
                 >
                   Open Full View
@@ -476,7 +513,7 @@ export default function DocumentWorkspace() {
                   Quick Practice Quiz
                 </h3>
                 <Link
-                  to={`/mcqs?doc=${document.id}`}
+                  to={`/mcqs?doc=${documentId}`}
                   className="font-label text-label-md text-light-primary hover:underline"
                 >
                   Open Full Quiz

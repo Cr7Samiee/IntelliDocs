@@ -49,7 +49,7 @@ function readStorage(key, fallback) {
 function getFileType(fileName) {
   const ext = fileName.split(".").pop()?.toUpperCase();
 
-  if (["PDF", "DOCX", "TXT", "MD"].includes(ext)) {
+  if (["PDF", "DOCX", "PPTX", "TXT", "MD"].includes(ext)) {
     return ext;
   }
 
@@ -103,7 +103,7 @@ export function WorkspaceProvider({ children }) {
   // Documents are now loaded from the backend, not localStorage.
   const [documents, setDocuments] = useState([]);
 
-  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(null);
 
   const [notifications, setNotifications] = useState(() =>
@@ -150,6 +150,7 @@ export function WorkspaceProvider({ children }) {
     if (!isSignedIn || !clerkUser) {
       setUser({});
       setDocuments([]);
+      setDocumentsLoading(false);
       setDocumentsError(null);
 
       try {
@@ -346,6 +347,7 @@ export function WorkspaceProvider({ children }) {
   const fetchDocuments = useCallback(async () => {
     if (!isSignedIn || !clerkUser) {
       setDocuments([]);
+      setDocumentsLoading(false);
       return;
     }
 
@@ -383,6 +385,7 @@ export function WorkspaceProvider({ children }) {
       void fetchDocuments().catch(() => {});
     } else {
       setDocuments([]);
+      setDocumentsLoading(false);
       setDocumentsError(null);
     }
   }, [profileSyncedFor, fetchDocuments]);
@@ -392,45 +395,64 @@ export function WorkspaceProvider({ children }) {
   // ==============================
 
   const uploadDocuments = useCallback(
-    async (fileList) => {
+    async (fileList, options = {}) => {
+      const { signal } = options;
       const files = Array.from(fileList ?? []);
 
       if (files.length === 0) return [];
 
-      const allowedExtensions = [".pdf", ".docx", ".txt", ".md"];
+      const allowedExtensions = [".pdf", ".docx", ".pptx", ".txt", ".md"];
       const uploadedDocuments = [];
+
+      const throwIfAborted = () => {
+        if (signal?.aborted) {
+          const error = new Error("Upload cancelled.");
+          error.name = "AbortError";
+          throw error;
+        }
+      };
 
       const token = await getAuthToken();
 
-      for (const file of files) {
-        const extension = file.name
-          .substring(file.name.lastIndexOf("."))
-          .toLowerCase();
+      try {
+        for (const file of files) {
+          throwIfAborted();
 
-        if (!allowedExtensions.includes(extension)) {
-          throw new Error(`Unsupported file type: ${file.name}`);
+          const extension = file.name
+            .substring(file.name.lastIndexOf("."))
+            .toLowerCase();
+
+          if (!allowedExtensions.includes(extension)) {
+            throw new Error(`Unsupported file type: ${file.name}`);
+          }
+
+          if (file.size > 50 * 1024 * 1024) {
+            throw new Error(`${file.name} exceeds the 50 MB limit.`);
+          }
+
+          const formData = new FormData();
+          formData.append("file", file);
+
+          const result = await apiRequest("/documents/upload", {
+            method: "POST",
+            token,
+            body: formData,
+            signal,
+          });
+
+          if (!result.success) {
+            throw new Error(
+              result.message || `Failed to process ${file.name}.`,
+            );
+          }
+
+          uploadedDocuments.push(result.document);
         }
-
-        if (file.size > 50 * 1024 * 1024) {
-          throw new Error(`${file.name} exceeds the 50 MB limit.`);
+      } catch (error) {
+        if (uploadedDocuments.length > 0) {
+          await fetchDocuments().catch(() => {});
         }
-
-        const formData = new FormData();
-        formData.append("file", file);
-
-        const result = await apiRequest("/documents/upload", {
-          method: "POST",
-          token,
-          body: formData,
-        });
-
-        if (!result.success) {
-          throw new Error(
-            result.message || `Failed to process ${file.name}.`,
-          );
-        }
-
-        uploadedDocuments.push(result.document);
+        throw error;
       }
 
       await fetchDocuments();
@@ -540,6 +562,7 @@ export function WorkspaceProvider({ children }) {
     } finally {
       setUser({});
       setDocuments([]);
+      setDocumentsLoading(false);
       setDocumentsError(null);
       setProfileSyncedFor(null);
 
