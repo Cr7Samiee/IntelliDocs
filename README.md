@@ -1,158 +1,290 @@
 # IntelliDocs 📚🤖
-
-**An AI-Powered Document Assistant Using Retrieval-Augmented Generation (RAG)**
+### AI-Powered Document Intelligence Assistant Using RAG
 
 IntelliDocs is an AI-powered document assistant designed to help users understand, explore, and interact with their documents through natural language conversations.
 
-By leveraging Retrieval-Augmented Generation (RAG), users will be able to upload documents, ask questions, generate summaries, and retrieve relevant information with contextual answers.
+By leveraging **Retrieval-Augmented Generation (RAG)**, the application aims to transform static documents into interactive knowledge sources where users can ask questions, retrieve relevant information, generate summaries, and receive context-aware responses.
+
+The project combines modern web technologies, Large Language Models (LLMs), semantic search, and vector databases to create an intelligent document interaction platform.
+
+---
 
 ## 🎯 Project Objectives
 
 - Simplify information retrieval from large documents.
 - Enable natural language interaction with uploaded documents.
 - Generate context-aware responses using RAG.
-- Retrieve relevant document sections using vector similarity search.
+- Retrieve relevant document sections through vector similarity search.
 - Provide source references to improve answer transparency.
-- Explore practical applications of Large Language Models (LLMs).
+- Explore practical applications of Large Language Models.
+- Develop a modular and scalable AI-powered application.
 
-## ✨ Planned Features
+---
 
-- 📄 PDF document upload and processing.
-- 💬 Interactive document-based AI chat.
-- 🧠 Context-aware question answering using RAG.
-- 🔍 Semantic search using vector embeddings.
-- 📝 AI-powered document summarization.
-- 📖 Topic explanation and information extraction.
-- 🎯 Automatic MCQ generation.
-- 📚 Document management and chat history.
-- 🔗 Source references for generated answers.
+## ✨ Key Features
+
+### 📄 Document Management
+- PDF document upload.
+- Document processing and text extraction.
+- Document organization and management.
+- Document history.
+
+### 💬 Intelligent Document Chat
+- Ask questions about uploaded documents.
+- Context-aware question answering.
+- Retrieve relevant information from document content.
+- Display source references for generated answers.
+
+### 🧠 AI-Powered Capabilities
+- Retrieval-Augmented Generation.
+- Semantic document search.
+- AI-powered document summarization.
+- Topic explanation and information extraction.
+- Automatic MCQ generation.
+
+### 🔐 User Management
+- User registration and login.
+- Authentication and authorization.
+- Personal document management.
+- Chat history.
+
+---
 
 ## 🛠️ Technology Stack
 
 | Component | Technology |
 |---|---|
 | Frontend | React.js |
+| Frontend Tooling | Vite |
+| Styling | Tailwind CSS |
 | Backend | Python, FastAPI |
-| AI Framework | LangChain |
+| Request Validation | Pydantic |
+| AI Orchestration | LangChain |
 | Large Language Model | Google Gemini |
 | Embedding Models | Hugging Face |
 | Database | Supabase PostgreSQL |
+| Authentication | Clerk Auth |
 | Vector Search | pgvector |
 | File Storage | Supabase Storage |
-| Version Control | Git & GitHub |
+| API Testing | Postman, Swagger UI |
+| Automated Testing | Pytest, Selenium |
+| Version Control | Git, GitHub |
+
+---
 
 ## 🏗️ System Architecture
 
-The proposed application follows a Retrieval-Augmented Generation architecture.
+IntelliDocs follows a modular client-server architecture in which the React frontend communicates with the FastAPI backend. The backend coordinates authentication, document processing, database operations, and AI-related services.
+
+The planned RAG architecture connects document ingestion with query processing to retrieve relevant information before generating responses.
 
 ```text
-                 USER
-                   |
-                   v
-            React Frontend
-                   |
-                   v
-             FastAPI Backend
-                   |
-                   v
-              LangChain
-                   |
-          +--------+--------+
-          |                 |
-          v                 v
-    Document Pipeline   Query Pipeline
-          |                 |
-          v                 v
-    PDF Extraction     Query Embedding
-          |                 |
-          v                 v
-     Text Chunking     Vector Similarity
-          |                 |
-          v                 v
-    Hugging Face       Supabase + pgvector
-     Embeddings              |
-          |                  v
-          v             Relevant Chunks
-    Supabase Storage         |
-    + PostgreSQL             |
-          |                  |
-          +--------+---------+
-                   |
-                   v
-             Gemini LLM
-                   |
-                   v
-             AI Response
-                   |
-                   v
-             React Frontend
+                       USER
+                         |
+                         v
+                  REACT FRONTEND
+                         |
+                         v
+                  FASTAPI BACKEND
+                         |
+              +----------+----------+
+              |                     |
+              v                     v
+        AUTHENTICATION        APPLICATION LOGIC
+              |                     |
+              v                     v
+         SUPABASE AUTH           LANGCHAIN
+                                    |
+                         +----------+----------+
+                         |                     |
+                         v                     v
+                  DOCUMENT PIPELINE      QUERY PIPELINE
+                         |                     |
+                         v                     v
+                  PDF EXTRACTION       QUERY EMBEDDING
+                         |                     |
+                         v                     v
+                    CHUNKING            VECTOR SEARCH
+                         |                     |
+                         v                     v
+                   EMBEDDINGS          SUPABASE PGVECTOR
+                         |                     |
+                         +----------+----------+
+                                    |
+                                    v
+                               GEMINI LLM
+                                    |
+                                    v
+                              AI RESPONSE
+                                    |
+                                    v
+                              REACT FRONTEND
 ```
 
-## 🔄 How RAG Works
+---
 
-1. **Document Upload:** Users upload PDF documents.
-2. **Text Extraction:** The backend extracts text from uploaded documents.
-3. **Text Chunking:** Extracted text is divided into smaller chunks.
-4. **Embedding Generation:** Hugging Face embedding models convert chunks into numerical vectors.
-5. **Vector Storage:** Embeddings and their associated text are stored in PostgreSQL using pgvector.
-6. **Question Processing:** The user's question is converted into an embedding.
-7. **Similarity Search:** Relevant document chunks are retrieved using vector similarity search.
-8. **Response Generation:** Retrieved context is provided to Google Gemini to generate a relevant answer.
-9. **Response Delivery:** The generated response is returned to the frontend.
+## 🔄 How Retrieval-Augmented Generation Works
 
-## 📂 Planned Project Structure
+IntelliDocs uses a RAG workflow to generate answers based on the content of uploaded documents.
+
+**1. Document Upload**
+
+The user uploads a PDF document through the React interface.
+
+**2. Text Extraction**
+
+The FastAPI backend extracts readable text from the uploaded document.
+
+**3. Text Chunking**
+
+The extracted text is divided into smaller, manageable chunks.
+
+**4. Embedding Generation**
+
+Hugging Face embedding models convert text chunks into numerical vector representations.
+
+**5. Vector Storage**
+
+The generated embeddings, document content, and associated metadata are stored in PostgreSQL using pgvector.
+
+**6. Question Processing**
+
+The user's question is converted into an embedding using the embedding model.
+
+**7. Similarity Search**
+
+The system searches for document chunks that are semantically similar to the user's question.
+
+**8. Context Retrieval**
+
+The most relevant chunks are retrieved and prepared as context for the language model.
+
+**9. Response Generation**
+
+Google Gemini uses the retrieved context to generate a relevant, context-aware response.
+
+**10. Response Delivery**
+
+The generated answer and available source references are returned to the React frontend.
+
+---
+
+## 📂 Project Structure
+
+The application follows a modular folder structure that separates frontend development, backend services, AI processing, and testing.
 
 ```text
 IntelliDocs/
 │
-├── frontend/              # React application
-│
-├── backend/               # FastAPI application
-│   ├── rag/
-│   │   ├── loader.py
-│   │   ├── chunker.py
-│   │   ├── embeddings.py
-│   │   ├── retriever.py
-│   │   └── generator.py
+├── frontend/
 │   │
-│   ├── main.py
-│   ├── database.py
-│   ├── config.py
+│   ├── public/
+│   │
+│   ├── src/
+│   │   ├── components/       # Reusable UI components
+│   │   ├── pages/            # Application pages
+│   │   ├── services/         # API communication
+│   │   ├── data/             # Frontend data and configuration
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   │
+│   ├── .env                  # Frontend environment variables
+│   └── package.json
+│
+├── backend/
+│   │
+│   ├── api/
+│   │   └── routes/           # API endpoints
+│   │       ├── auth.py
+│   │       ├── documents.py
+│   │       └── chat.py
+│   │
+│   ├── services/             # External service integrations
+│   │   └── supabase_client.py
+│   │
+│   ├── rag/                  # RAG processing modules
+│   │   ├── loader.py         # PDF loading and extraction
+│   │   ├── chunker.py        # Text chunking
+│   │   ├── embeddings.py     # Embedding generation
+│   │   ├── retriever.py      # Similarity search
+│   │   └── generator.py      # LLM response generation
+│   │
+│   ├── main.py               # FastAPI application entry point
+│   ├── database.py           # Database operations
+│   ├── config.py             # Application configuration
+│   ├── .env                  # Backend environment variables
 │   └── requirements.txt
 │
-├── docs/                  # Project documentation
+├── tests/
+│   ├── unit/                 # Unit tests
+│   ├── integration/          # Integration tests
+│   └── ui/                   # Browser automation tests
+│
+├── docs/                     # Project documentation
 │
 ├── .gitignore
 └── README.md
 ```
 
-## 🚀 Project Status
+*The structure represents the intended modular organization of the application and may evolve as additional functionality is introduced.*
 
-**Currently in Development 🚧**
+---
 
-The project is being developed incrementally, starting with the application structure, database integration, document processing, and RAG implementation.
+## 🧪 Testing Approach
 
-Features will be added and documented as development progresses.
+Software quality and reliability are important considerations in IntelliDocs.
 
-## 🎓 Learning Goals
+The testing strategy includes:
 
-This project is also an opportunity to explore and implement:
+| Testing Type | Tool | Purpose |
+|---|---|---|
+| API Testing | Postman | Validate API requests and responses |
+| API Documentation | Swagger UI | Explore and test API endpoints |
+| Unit Testing | Pytest | Verify individual components |
+| Integration Testing | Pytest | Test interactions between services |
+| UI Testing | Selenium | Automate browser interactions |
+| Database Testing | Supabase SQL | Verify database operations |
+
+---
+
+## 🧠 Core Concepts Explored
+
+The project incorporates several concepts from AI and software engineering:
 
 - Retrieval-Augmented Generation (RAG).
 - Large Language Models (LLMs).
 - Natural Language Processing (NLP).
-- Text embeddings and vector databases.
-- Semantic search and cosine similarity.
-- REST API development.
-- Database integration.
-- Full-stack AI application development.
+- Text embeddings.
+- Vector databases.
+- Semantic search.
+- Cosine similarity.
+- REST API architecture.
+- Authentication and authorization.
+- Full-stack application development.
+- Software Quality Assurance.
+
+---
+
+## 🚀 Future Scope
+
+IntelliDocs is designed with room for additional capabilities, including:
+
+- Support for additional document formats.
+- Multi-document question answering.
+- Advanced conversational memory.
+- Improved source citations and document references.
+- Personalized AI learning assistance.
+- Advanced document analytics.
+- Cloud deployment and scalability.
+
+---
 
 ## 👨‍💻 Developer
 
 **Samir Poudel**
 
-BIT Student | Exploring AI/ML, RAG, and Cybersecurity.
+BIT Student | Exploring AI Engineering, Full-Stack Development, and Software Quality Assurance.
 
 ---
 
-⭐ If you find this project interesting, feel free to explore its development!
+⭐ IntelliDocs — Transforming documents into interactive knowledge.
