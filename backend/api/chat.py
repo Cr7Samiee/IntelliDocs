@@ -31,13 +31,17 @@ _cancel_events = {}
 def register_cancel_event(
     user_id: str,
     request_id: str | None,
+    conversation_id: UUID | str | None = None,
 ):
     if not request_id:
         return None
 
     event = threading.Event()
     with _cancel_lock:
-        _cancel_events[(user_id, request_id)] = event
+        _cancel_events[(user_id, request_id)] = {
+            "event": event,
+            "conversation_id": str(conversation_id) if conversation_id else None,
+        }
     return event
 
 
@@ -50,6 +54,17 @@ def clear_cancel_event(
 
     with _cancel_lock:
         _cancel_events.pop((user_id, request_id), None)
+
+
+def cancel_conversation_requests(
+    user_id: str,
+    conversation_id: UUID | str,
+):
+    target_id = str(conversation_id)
+    with _cancel_lock:
+        for (req_user_id, _), entry in _cancel_events.items():
+            if req_user_id == user_id and entry.get("conversation_id") == target_id:
+                entry["event"].set()
 
 
 # ==============================
@@ -102,6 +117,22 @@ class UpdateConversationRequest(BaseModel):
 # ==============================
 # OWNERSHIP VERIFICATION
 # ==============================
+
+def conversation_exists(
+    conversation_id: UUID,
+    user_id: str
+) -> bool:
+    response = (
+        supabase
+        .table("chat_conversations")
+        .select("id")
+        .eq("id", str(conversation_id))
+        .eq("user_id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    return bool(response.data)
+
 
 def get_owned_conversation(
     conversation_id: UUID,
@@ -247,7 +278,8 @@ def cancel_generation(
     user_id = current_user["clerk_user_id"]
 
     with _cancel_lock:
-        event = _cancel_events.get((user_id, request_id))
+        entry = _cancel_events.get((user_id, request_id))
+        event = entry["event"] if entry else None
 
     if event is None:
         return {
@@ -322,7 +354,8 @@ def send_message(
 
     cancel_event = register_cancel_event(
         user_id,
-        request.request_id
+        request.request_id,
+        conversation_id=conversation_id,
     )
 
     try:
@@ -349,6 +382,14 @@ def send_message(
         # If the user cancelled while the model was thinking, discard the
         # generated result instead of saving the prompt or answer.
         if cancel_event and cancel_event.is_set():
+            return {
+                "success": False,
+                "cancelled": True
+            }
+
+        # Guard against the conversation being deleted (e.g. via cancel or
+        # sidebar delete) while generation was in progress.
+        if not conversation_exists(conversation_id, user_id):
             return {
                 "success": False,
                 "cancelled": True
@@ -442,7 +483,17 @@ def send_message(
         )
 
     except Exception as error:
-        print("AI chat generation error:", repr(error))
+        error_repr = repr(error)
+        if "23503" in error_repr and "chat_messages_conversation_id_fkey" in error_repr:
+            if (cancel_event and cancel_event.is_set()) or not conversation_exists(
+                conversation_id, user_id
+            ):
+                return {
+                    "success": False,
+                    "cancelled": True
+                }
+
+        print("AI chat generation error:", error_repr)
 
         raise HTTPException(
             status_code=500,
@@ -523,6 +574,8 @@ def delete_conversation(
         conversation_id,
         user_id
     )
+
+    cancel_conversation_requests(user_id, conversation_id)
 
     response = (
         supabase

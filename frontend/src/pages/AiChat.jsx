@@ -16,12 +16,15 @@ import {
 } from "../services/chat";
 import {
   cancelChatTask,
+  cancelChatTasksForConversation,
   clearChatTaskFailure,
   getChatTaskSnapshot,
   runChatTask,
   subscribeChatTask,
 } from "../services/chatTask";
 import { DEFAULT_AI_MODEL_ID } from "../services/models";
+
+const handledCompletionIds = new Set();
 
 const suggestionClass =
   "rounded-full border border-light-outline-variant/50 bg-light-surface-container-low px-gutter-sm py-gutter-xs text-light-on-surface-variant transition-colors duration-state-change hover:text-light-primary";
@@ -84,9 +87,9 @@ export default function AiChat() {
     "all";
 
   const inputRef = useRef(null);
+  const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
   const speechBaseTextRef = useRef("");
-  const handledCompletionRef = useRef(new Set());
   const handledFailureRef = useRef(new Set());
   const handledCanceledRef = useRef(new Set());
   const seenCreatedConversationsRef = useRef(new Set());
@@ -231,7 +234,29 @@ export default function AiChat() {
         mapConversation,
       );
 
-      setChats(conversations);
+      setChats((prev) => {
+        const prevById = new Map(prev.map((chat) => [chat.id, chat]));
+        const incomingIds = new Set(
+          conversations.map((conversation) => conversation.id),
+        );
+        const merged = conversations.map((conversation) => {
+          const existing = prevById.get(conversation.id);
+          if (!existing) return conversation;
+
+          return {
+            ...conversation,
+            messages:
+              existing.messages?.length > 0
+                ? existing.messages
+                : conversation.messages,
+          };
+        });
+        const pendingLocal = prev.filter(
+          (chat) => !incomingIds.has(chat.id),
+        );
+
+        return [...pendingLocal, ...merged];
+      });
 
       if (selectFirst && !requestedDocId) {
         const currentSnapshot = getChatTaskSnapshot();
@@ -249,11 +274,22 @@ export default function AiChat() {
             conversation.id === preferredConversationId,
         );
 
-        setSelectedChatId(
-          preferredConversation?.id ??
+        setSelectedChatId((current) => {
+          if (
+            current &&
+            conversations.some(
+              (conversation) => conversation.id === current,
+            )
+          ) {
+            return current;
+          }
+
+          return (
+            preferredConversation?.id ??
             conversations[0]?.id ??
-            null,
-        );
+            null
+          );
+        });
       }
 
       return conversations;
@@ -315,14 +351,20 @@ export default function AiChat() {
   // Apply responses that finished while the user was here or on another page.
   useEffect(() => {
     const freshCompletions = (taskSnapshot.completions || []).filter(
-      (completion) =>
-        !handledCompletionRef.current.has(completion.taskId),
+      (completion) => !handledCompletionIds.has(completion.taskId),
     );
 
     if (freshCompletions.length === 0) return;
 
     freshCompletions.forEach((completion) => {
-      handledCompletionRef.current.add(completion.taskId);
+      handledCompletionIds.add(completion.taskId);
+
+      if (
+        !completion.result?.user_message ||
+        !completion.result?.assistant_message
+      ) {
+        return;
+      }
 
       const userMessage = mapMessage(completion.result.user_message);
       const assistantMessage = mapMessage(
@@ -330,12 +372,11 @@ export default function AiChat() {
       );
 
       setChats((prev) => {
-        let foundConversation = false;
+        let updatedChat = null;
 
-        const nextChats = prev.map((chat) => {
-          if (chat.id !== completion.conversationId) return chat;
+        const remainingChats = prev.filter((chat) => {
+          if (chat.id !== completion.conversationId) return true;
 
-          foundConversation = true;
           const existingIds = new Set(
             (chat.messages || []).map((message) => message.id),
           );
@@ -344,7 +385,7 @@ export default function AiChat() {
             assistantMessage,
           ].filter((message) => !existingIds.has(message.id));
 
-          return {
+          updatedChat = {
             ...chat,
             title:
               chat.title === "New Conversation"
@@ -353,9 +394,13 @@ export default function AiChat() {
             meta: "Just now",
             messages: [...(chat.messages || []), ...incomingMessages],
           };
+
+          return false;
         });
 
-        if (foundConversation) return nextChats;
+        if (updatedChat) {
+          return [updatedChat, ...remainingChats];
+        }
 
         const baseConversation = completion.createdConversation
           ? mapConversation(completion.createdConversation)
@@ -375,7 +420,7 @@ export default function AiChat() {
             ...baseConversation,
             messages: [userMessage, assistantMessage],
           },
-          ...nextChats,
+          ...remainingChats,
         ];
       });
 
@@ -476,16 +521,23 @@ export default function AiChat() {
         );
 
         setChats((prev) =>
-          prev.map((chat) =>
-            chat.id === selectedChatId
-              ? {
-                  ...chat,
-                  title: result.conversation.title,
-                  pinned: result.conversation.pinned,
-                  messages: loadedMessages,
-                }
-              : chat,
-          ),
+          prev.map((chat) => {
+            if (chat.id !== selectedChatId) return chat;
+
+            const loadedIds = new Set(
+              loadedMessages.map((message) => message.id),
+            );
+            const extraMessages = (chat.messages || []).filter(
+              (message) => !loadedIds.has(message.id),
+            );
+
+            return {
+              ...chat,
+              title: result.conversation.title,
+              pinned: result.conversation.pinned,
+              messages: [...loadedMessages, ...extraMessages],
+            };
+          }),
         );
       } catch (error) {
         if (!cancelled) {
@@ -505,6 +557,12 @@ export default function AiChat() {
       cancelled = true;
     };
   }, [selectedChatId]);
+
+  // Keep the message list scrolled to the latest message.
+  useEffect(() => {
+    if (loadingMessages) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [selectedChatId, messages.length, loadingMessages, sending]);
 
   // ==========================================
   // NEW CONVERSATION
@@ -538,6 +596,8 @@ export default function AiChat() {
     event.stopPropagation();
 
     try {
+      cancelChatTasksForConversation(chatId);
+
       await withTokenRefresh(getToken, (token) =>
         deleteConversation(token, chatId),
       );
@@ -1160,7 +1220,7 @@ export default function AiChat() {
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-gutter-lg overflow-y-auto p-gutter-md lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden lg:p-gutter-lg">
         <aside
           aria-label="Conversation history"
-          className="flex min-h-0 flex-col gap-gutter-md overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm lg:col-span-4"
+          className="flex max-h-72 min-h-0 flex-col gap-gutter-md overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm lg:col-span-4 lg:max-h-none"
         >
           <button
             type="button"
@@ -1215,7 +1275,7 @@ export default function AiChat() {
 
         <section
           aria-label="Active conversation"
-          className="flex min-h-0 flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8"
+          className="flex min-h-[480px] flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8 lg:min-h-0"
         >
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-lg py-gutter-sm">
             <div className="flex min-w-0 items-center gap-gutter-sm">
@@ -1607,6 +1667,8 @@ export default function AiChat() {
                 </p>
               </div>
             )}
+
+            <div ref={messagesEndRef} />
           </div>
 
           <div className="flex shrink-0 flex-col gap-gutter-md border-t border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg">
