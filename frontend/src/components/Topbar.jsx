@@ -1,6 +1,12 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useNavigate } from "react-router-dom";
+import { useWorkspace } from "../context/useWorkspace";
+import {
+  getChatTaskSnapshot,
+  subscribeChatTask,
+} from "../services/chatTask";
 import Avatar from "./Avatar";
 import { useToast } from "./useToast";
-import { USER } from "../data/user";
 
 export default function Topbar({
   title,
@@ -10,10 +16,49 @@ export default function Topbar({
   onSearchChange,
   onMenuClick,
 }) {
+  const navigate = useNavigate();
   const showToast = useToast();
+  const {
+    user,
+    preferences,
+    toggleTheme,
+    signOut,
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
+  } = useWorkspace();
+
+  const [openMenu, setOpenMenu] = useState(null);
+  const rightActionsRef = useRef(null);
+  const chatTaskSnapshot = useSyncExternalStore(
+    subscribeChatTask,
+    getChatTaskSnapshot,
+    getChatTaskSnapshot,
+  );
+  const isAiThinking = (chatTaskSnapshot.activeTasks?.length || 0) > 0;
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    function handleOutsideClick(event) {
+      if (rightActionsRef.current && !rightActionsRef.current.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    }
+    function handleEscape(event) {
+      if (event.key === "Escape") setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openMenu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-lg lg:px-page-margin">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-md border-b border-light-outline-variant bg-light-surface-container-low px-gutter-lg lg:px-page-margin">
       <div className="flex min-w-0 flex-1 items-center gap-gutter-lg">
         <button
           type="button"
@@ -65,37 +110,136 @@ export default function Topbar({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-gutter-md">
+      <div ref={rightActionsRef} className="relative flex shrink-0 items-center gap-gutter-md">
+        {isAiThinking && (
+          <button
+            type="button"
+            onClick={() => navigate("/chat")}
+            title="AI is generating a response. Open AI Chat."
+            className="inline-flex items-center gap-gutter-xs rounded-full border border-light-primary/40 bg-light-primary/10 px-gutter-sm py-gutter-xs font-label text-label-sm text-light-primary transition-colors duration-state-change hover:bg-light-primary/20"
+          >
+            <span
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">AI thinking</span>
+          </button>
+        )}
+
         <button
           type="button"
-          aria-label="Notifications (3 unread)"
-          onClick={() => showToast("You have 3 unread notifications.")}
+          aria-expanded={openMenu === "notifications"}
+          aria-label={`Notifications (${unreadCount} unread)`}
+          onClick={() =>
+            setOpenMenu((prev) => (prev === "notifications" ? null : "notifications"))
+          }
           className="relative inline-flex h-10 w-10 items-center justify-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container-low hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <span className="material-symbols-outlined text-headline-sm" aria-hidden="true">
             notifications
           </span>
-          <span
-            role="status"
-            aria-hidden="true"
-            className="absolute right-2 top-2 inline-block h-2 w-2 rounded-full bg-light-primary"
-          />
+          {unreadCount > 0 && (
+            <span
+              role="status"
+              aria-hidden="true"
+              className="absolute right-2 top-2 inline-block h-2 w-2 rounded-full bg-light-primary"
+            />
+          )}
         </button>
+
+        {openMenu === "notifications" && (
+          <div
+            role="dialog"
+            aria-label="Notifications"
+            className="absolute right-0 top-12 z-30 flex w-80 flex-col rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-lg sm:w-96"
+          >
+            <div className="flex items-center justify-between border-b border-light-outline-variant/40 px-gutter-md py-gutter-sm">
+              <span className="font-title text-title-sm text-light-on-surface">
+                Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+              </span>
+              <div className="flex items-center gap-gutter-sm">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllNotificationsRead}
+                    className="font-label text-label-sm text-light-primary hover:underline"
+                  >
+                    Mark all read
+                  </button>
+                )}
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearNotifications}
+                    className="font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex max-h-80 flex-col divide-y divide-light-outline-variant/40 overflow-y-auto">
+              {notifications.length === 0 ? (
+                <p className="p-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
+                  You&apos;re all caught up.
+                </p>
+              ) : (
+                notifications.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      markNotificationRead(item.id);
+                      setOpenMenu(null);
+                      if (item.link) navigate(item.link);
+                    }}
+                    className={`flex items-start gap-gutter-sm p-gutter-md text-left transition-colors duration-state-change hover:bg-light-surface-container-low/60 ${
+                      item.read ? "opacity-75" : "bg-light-surface-container-low/30"
+                    }`}
+                  >
+                    <span
+                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        item.read ? "bg-transparent" : "bg-light-primary"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-gutter-xs">
+                        <p className="truncate font-title text-title-sm text-light-on-surface">
+                          {item.title}
+                        </p>
+                        <span className="shrink-0 font-body text-body-sm text-light-on-surface-variant">
+                          {item.time}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-body text-body-sm text-light-on-surface-variant">
+                        {item.description}
+                      </p>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="h-6 w-px bg-light-outline-variant/60" aria-hidden="true" />
 
         <button
           type="button"
-          onClick={() => showToast(`Account menu: ${USER.name} (${USER.plan})`)}
+          aria-expanded={openMenu === "account"}
+          aria-haspopup="menu"
+          onClick={() => setOpenMenu((prev) => (prev === "account" ? null : "account"))}
           className="flex items-center gap-gutter-sm rounded p-gutter-xs transition-colors duration-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <Avatar className="h-9 w-9" />
           <div className="hidden flex-col items-start text-left sm:flex">
             <span className="font-title text-title-sm leading-tight text-light-on-surface">
-              {USER.name}
+              {user.name}
             </span>
             <span className="font-body text-body-sm leading-tight text-light-on-surface-variant">
-              {USER.email}
+              {user.email}
             </span>
           </div>
           <span
@@ -105,6 +249,66 @@ export default function Topbar({
             expand_more
           </span>
         </button>
+
+        {openMenu === "account" && (
+          <div
+            role="menu"
+            className="absolute right-0 top-12 z-30 flex w-60 flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs shadow-lg"
+          >
+            <div className="border-b border-light-outline-variant/40 px-gutter-sm py-gutter-xs">
+              <p className="truncate font-title text-title-sm text-light-on-surface">{user.name}</p>
+              <p className="truncate font-body text-body-sm text-light-on-surface-variant">
+                {user.plan}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                navigate("/settings");
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                settings
+              </span>
+              Workspace Settings
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                toggleTheme();
+                showToast(
+                  preferences.theme === "dark" ? "Switched to Light Mode." : "Switched to Dark Mode.",
+                );
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                {preferences.theme === "dark" ? "light_mode" : "dark_mode"}
+              </span>
+              {preferences.theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={async () => {
+                setOpenMenu(null);
+                await signOut();
+                showToast("Signed out.");
+                navigate("/login");
+              }}
+              className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-error hover:bg-light-error-container/40"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                logout
+              </span>
+              Sign Out
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );
