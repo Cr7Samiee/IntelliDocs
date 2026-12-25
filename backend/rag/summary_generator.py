@@ -1,6 +1,8 @@
 import os
 
-from rag.llm import get_llm
+import httpx
+
+from rag.llm import clear_llm_cache, get_llm
 from rag.models import (
     DEFAULT_MODEL_ID,
     ModelError,
@@ -81,28 +83,42 @@ def _check_cancelled(cancel_check) -> None:
 def _invoke_model(llm, prompt: str, cancel_check=None) -> str:
     _check_cancelled(cancel_check)
 
-    try:
-        response = llm.invoke(prompt)
-        _check_cancelled(cancel_check)
-        content = str(response.content or "").strip()
+    for attempt in range(2):
+        try:
+            response = llm.invoke(prompt)
+            _check_cancelled(cancel_check)
+            content = str(response.content or "").strip()
 
-        if not content:
+            if not content:
+                raise ModelGenerationError(
+                    "The AI model returned an empty summary."
+                )
+
+            return content
+
+        except SummaryGenerationCancelled:
+            raise
+
+        except ModelError:
+            raise
+
+        except (httpx.RemoteProtocolError, httpx.ReadError) as error:
+            # Cached ChatOllama httpx pools can hold stale keep-alive sockets
+            # after Ollama closes an idle connection; reset and retry once.
+            model_id = getattr(llm, "model", None)
+            if attempt == 0 and isinstance(model_id, str) and model_id:
+                clear_llm_cache()
+                llm = get_llm(model_id)
+                continue
+
             raise ModelGenerationError(
-                "The AI model returned an empty summary."
-            )
+                "The AI model failed to generate the summary."
+            ) from error
 
-        return content
-
-    except SummaryGenerationCancelled:
-        raise
-
-    except ModelError:
-        raise
-
-    except Exception as error:
-        raise ModelGenerationError(
-            "The AI model failed to generate the summary."
-        ) from error
+        except Exception as error:
+            raise ModelGenerationError(
+                "The AI model failed to generate the summary."
+            ) from error
 
 
 def _summarize_chunk(llm, chunk: str, index: int, cancel_check=None) -> str:
@@ -322,23 +338,27 @@ def generate_document_summary(
     llm = get_llm(validated_model_id)
 
     try:
-        section_summaries = []
+        non_empty_chunks = [
+            chunk for chunk in chunks if chunk and chunk.strip()
+        ]
 
-        for index, chunk in enumerate(chunks):
-            if not chunk or not chunk.strip():
-                continue
+        if not non_empty_chunks:
+            raise ValueError("Document contains no readable content.")
 
-            section_summary = _summarize_chunk(
+        chunk_batches = _group_sections(
+            non_empty_chunks,
+            max_chars=SUMMARY_CONTEXT_CHAR_BUDGET,
+        )
+
+        section_summaries = [
+            _summarize_chunk(
                 llm,
-                chunk,
+                "\n\n".join(batch),
                 index + 1,
                 cancel_check,
             )
-
-            section_summaries.append(section_summary)
-
-        if not section_summaries:
-            raise ValueError("Document contains no readable content.")
+            for index, batch in enumerate(chunk_batches)
+        ]
 
         final_summary = _build_final_summary(
             llm,
@@ -352,7 +372,7 @@ def generate_document_summary(
             "summary": final_summary,
             "model": validated_model_id,
             "total_chunks": len(chunks),
-            "processed_chunks": len(section_summaries),
+            "processed_chunks": len(non_empty_chunks),
         }
 
     except SummaryGenerationCancelled:

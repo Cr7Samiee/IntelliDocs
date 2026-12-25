@@ -223,3 +223,31 @@ def test_cancelled_summary_stops_between_chunks(monkeypatch):
         )
 
     assert len(fake_llm.prompts) == 1
+
+
+def test_small_chunks_are_batched_within_context_budget(monkeypatch):
+    monkeypatch.setattr(
+        summary_generator,
+        "SUMMARY_CONTEXT_CHAR_BUDGET",
+        500,
+    )
+
+    fake_llm = FakeLLM()
+    monkeypatch.setattr(
+        summary_generator,
+        "get_llm",
+        lambda model_id: fake_llm,
+    )
+
+    chunks = ["Chunk 1 text", "Chunk 2 text", "Chunk 3 text", "Chunk 4 text"]
+
+    result = summary_generator.generate_document_summary(
+        chunks=chunks,
+        summary_format="executive",
+        model_id="qwen3:4b",
+    )
+
+    # All 4 small chunks fit into 1 batch + 1 final summary call = 2 calls total.
+    assert len(fake_llm.prompts) == 2
+    assert result["total_chunks"] == 4
+    assert result["processed_chunks"] == 4

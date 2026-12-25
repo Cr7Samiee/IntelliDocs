@@ -30,6 +30,21 @@ const FORMAT_OPTIONS = [
   },
 ];
 
+function formatSummaryTimestamp(value) {
+  if (!value) return "—";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
 function extractSummary(record) {
   if (!record) return "";
 
@@ -117,6 +132,10 @@ export default function Summaries() {
     ? aiModels.find((model) => model.id === summaryContent.model)
         ?.display_name ?? summaryContent.model
     : "—";
+
+  const generatedAtLabel = formatSummaryTimestamp(
+    summaryRecord?.updated_at ?? summaryRecord?.created_at,
+  );
 
   const installedModels = aiModels.filter(
     (model) => model.installed,
@@ -650,6 +669,14 @@ export default function Summaries() {
                       </p>
                       <p className="mt-0.5 truncate font-title text-title-sm text-light-on-surface" title={summaryModelLabel}>
                         {summaryModelLabel}
+                      </p>
+                    </div>
+                    <div className="col-span-2 rounded-md border border-light-outline-variant bg-light-surface-container-low p-gutter-sm">
+                      <p className="font-label text-label-sm text-light-on-surface-variant">
+                        Generated
+                      </p>
+                      <p className="mt-0.5 font-title text-title-sm text-light-on-surface">
+                        {generatedAtLabel}
                       </p>
                     </div>
                   </div>
