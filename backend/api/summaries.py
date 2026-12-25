@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import traceback
 from contextlib import suppress
 from uuid import UUID
 
@@ -229,7 +230,8 @@ async def create_summary(
         raise
 
     except ModelError as error:
-        print("Summary model error:", repr(error))
+        print("Summary model error:", repr(error), "cause:", repr(error.__cause__))
+        traceback.print_exc()
         raise HTTPException(
             status_code=503,
             detail=str(error),
@@ -237,6 +239,7 @@ async def create_summary(
 
     except Exception as error:
         print("Summary generation error:", repr(error))
+        traceback.print_exc()
         raise HTTPException(
             status_code=500,
             detail="Unable to generate document summary.",
