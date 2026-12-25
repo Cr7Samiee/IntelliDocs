@@ -23,12 +23,12 @@ const statIcon =
 export default function Dashboard() {
   const navigate = useNavigate();
   const showToast = useToast();
-  const { documents, documentsLoading, uploadDocuments, deleteDocument } =
+  const { documents, documentsLoading, uploadDocuments, deleteDocument, getAuthToken } =
     useWorkspace();
 
   // Clerk user information
   const { isLoaded, user } = useUser();
-  const { isSignedIn, isLoaded: clerkLoaded, getToken } = useAuth();
+  const { isSignedIn, isLoaded: clerkLoaded } = useAuth();
 
   const userName =
     user?.firstName ||
@@ -58,10 +58,7 @@ export default function Dashboard() {
 
     try {
       setStatsLoading(true);
-      const token = await getToken();
-      if (!token) {
-        throw new Error("Unable to obtain authentication token.");
-      }
+      const token = await getAuthToken();
 
       const data = await apiRequest("/dashboard/stats", { token });
       setStats(data);
@@ -70,7 +67,7 @@ export default function Dashboard() {
     } finally {
       setStatsLoading(false);
     }
-  }, [isSignedIn, clerkLoaded, getToken]);
+  }, [isSignedIn, clerkLoaded, getAuthToken]);
 
   useEffect(() => {
     fetchStats();

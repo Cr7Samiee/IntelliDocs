@@ -1,3 +1,4 @@
+import { withTokenRefresh } from "./api";
 import {
   cancelChatRequest,
   createConversation,
@@ -65,7 +66,7 @@ function wait(ms, signal) {
 }
 
 async function sendMessageWithRetry(
-  token,
+  getToken,
   conversationId,
   question,
   documentId,
@@ -73,6 +74,7 @@ async function sendMessageWithRetry(
   requestId,
   signal,
   model,
+  onToken,
 ) {
   let lastError;
 
@@ -82,13 +84,18 @@ async function sendMessageWithRetry(
         throw createAbortError();
       }
 
-      return await sendChatMessage(
-        token,
-        conversationId,
-        question,
-        documentId,
-        matchCount,
-        { signal, requestId, model },
+      return await withTokenRefresh(
+        getToken,
+        (token) =>
+          sendChatMessage(
+            token,
+            conversationId,
+            question,
+            documentId,
+            matchCount,
+            { signal, requestId, model },
+          ),
+        { onToken },
       );
     } catch (error) {
       lastError = error;
@@ -219,29 +226,31 @@ export async function runChatTask({
   });
 
   try {
-    const token = await getToken();
+    const updateContextToken = (token) => {
+      const context = taskContexts.get(taskId);
+      if (context) {
+        context.token = token;
+      }
+    };
 
     const context = taskContexts.get(taskId);
 
-    if (context) {
-      context.token = token;
-    }
-
     if (context?.cancelled || controller.signal.aborted) {
       throw createAbortError();
-    }
-
-    if (!token) {
-      throw new Error("Authentication token unavailable.");
     }
 
     if (!activeConversationId) {
       const title =
         question.length > 36 ? `${question.slice(0, 36)}...` : question;
 
-      const created = await createConversation(token, title, {
-        signal: controller.signal,
-      });
+      const created = await withTokenRefresh(
+        getToken,
+        (token) =>
+          createConversation(token, title, {
+            signal: controller.signal,
+          }),
+        { onToken: updateContextToken },
+      );
 
       createdConversation = created.conversation;
       activeConversationId = created.conversation.id;
@@ -268,7 +277,7 @@ export async function runChatTask({
     }
 
     const result = await sendMessageWithRetry(
-      token,
+      getToken,
       activeConversationId,
       question,
       documentId,
@@ -276,6 +285,7 @@ export async function runChatTask({
       taskId,
       controller.signal,
       model,
+      updateContextToken,
     );
 
     if (context?.cancelled || controller.signal.aborted) {

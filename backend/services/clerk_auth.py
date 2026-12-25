@@ -22,6 +22,12 @@ AUTHORIZED_PARTIES = [
     if party.strip()
 ]
 
+# Clerk session tokens can be issued a moment ahead of the backend clock.
+# A small leeway avoids rejecting valid tokens with ImmatureSignatureError.
+CLERK_JWT_LEEWAY_SECONDS = int(
+    os.getenv("CLERK_JWT_LEEWAY_SECONDS", "30")
+)
+
 if not CLERK_ISSUER or not CLERK_JWKS_URL:
     raise ValueError("Clerk authentication configuration is missing!")
 
@@ -49,6 +55,7 @@ def get_current_user(
             signing_key.key,
             algorithms=["RS256"],
             issuer=CLERK_ISSUER,
+            leeway=CLERK_JWT_LEEWAY_SECONDS,
             options={
                 "require": ["exp", "iat", "iss", "sub"]
             }

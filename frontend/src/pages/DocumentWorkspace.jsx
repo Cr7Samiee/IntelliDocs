@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useAuth } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
 import MarkdownMessage from "../components/MarkdownMessage";
 import { useToast } from "../components/useToast";
@@ -16,8 +15,7 @@ export default function DocumentWorkspace() {
   const { documentId } = useParams();
   const navigate = useNavigate();
   const showToast = useToast();
-  const { getToken } = useAuth();
-  const { documents, preferences } = useWorkspace();
+  const { documents, preferences, getAuthToken } = useWorkspace();
 
   const workspaceDocument =
     documents.find((item) => item.id === documentId) ?? null;
@@ -75,11 +73,7 @@ export default function DocumentWorkspace() {
 
     async function loadContent() {
       try {
-        const token = await getToken();
-
-        if (!token) {
-          throw new Error("Authentication token unavailable.");
-        }
+        const token = await getAuthToken();
 
         const data = await fetchDocumentContent(token, documentId, {
           signal: controller.signal,
@@ -105,7 +99,7 @@ export default function DocumentWorkspace() {
       cancelled = true;
       controller.abort();
     };
-  }, [documentId, getToken, reloadKey]);
+  }, [documentId, getAuthToken, reloadKey]);
 
   useEffect(() => {
     setCurrentZoom(100);

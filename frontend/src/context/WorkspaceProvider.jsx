@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
 import { apiRequest } from "../services/api";
 import {
@@ -19,7 +19,8 @@ const STORAGE_KEYS = {
 const DEFAULT_USER = {};
 
 const DEFAULT_PREFERENCES = {
-  theme: "light",
+  theme: "dark",
+  themeVersion: 2,
   defaultDocView: "grid",
   ai: {
     responseStyle: "balanced",
@@ -49,6 +50,12 @@ function readStorage(key, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, milliseconds);
+  });
 }
 
 function getFileType(fileName) {
@@ -90,10 +97,15 @@ export function WorkspaceProvider({ children }) {
 
   const [preferences, setPreferences] = useState(() => {
     const saved = readStorage(STORAGE_KEYS.preferences, {});
+    const needsThemeMigration = saved?.themeVersion !== DEFAULT_PREFERENCES.themeVersion;
 
     return {
       ...DEFAULT_PREFERENCES,
       ...saved,
+      theme: needsThemeMigration
+        ? DEFAULT_PREFERENCES.theme
+        : (saved?.theme ?? DEFAULT_PREFERENCES.theme),
+      themeVersion: DEFAULT_PREFERENCES.themeVersion,
       ai: {
         ...DEFAULT_PREFERENCES.ai,
         ...(saved?.ai ?? {}),
@@ -136,6 +148,13 @@ export function WorkspaceProvider({ children }) {
   } = useAuth();
 
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
+  const clerkUserId = clerkUser?.id ?? null;
+
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+
+  const clerkUserRef = useRef(clerkUser);
+  clerkUserRef.current = clerkUser;
 
   const [profileSyncedFor, setProfileSyncedFor] = useState(null);
   const [profileSyncError, setProfileSyncError] = useState("");
@@ -161,7 +180,7 @@ export function WorkspaceProvider({ children }) {
 
     let cancelled = false;
 
-    if (!isSignedIn || !clerkUser) {
+    if (!isSignedIn || !clerkUserId) {
       setUser({});
       setDocuments([]);
       setDocumentsLoading(false);
@@ -178,55 +197,114 @@ export function WorkspaceProvider({ children }) {
       return;
     }
 
+    // Avoid re-synchronizing if this user is already synced and no manual retry was requested.
+    if (profileSyncedFor === clerkUserId && syncRetry === 0) {
+      return;
+    }
+
     async function synchronizeProfile() {
       try {
         setProfileSyncError("");
-
-        const token = await getToken();
-
-        if (!token) {
-          throw new Error(
-            "Unable to obtain Clerk authentication token.",
-          );
-        }
 
         const API_URL = (
           import.meta.env.VITE_API_URL || "http://localhost:8000"
         ).replace(/\/+$/, "");
 
-        const response = await fetch(`${API_URL}/auth/sync`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        async function requestProfileSync(authToken) {
+          return fetch(`${API_URL}/auth/sync`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${authToken}`,
+            },
+          });
+        }
 
-        if (!response.ok) {
-          const result = await response.json().catch(() => ({}));
+        const maxAttempts = 3;
+        let lastError = null;
+        let synced = false;
 
-          throw new Error(
-            result.detail || "Failed to synchronize your account.",
-          );
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          if (cancelled) return;
+
+          try {
+            const fetchToken = getTokenRef.current;
+            let token = await fetchToken();
+
+            if (!token) {
+              token = await fetchToken({ skipCache: true });
+            }
+
+            if (!token) {
+              throw new Error(
+                "Unable to obtain Clerk authentication token.",
+              );
+            }
+
+            let response = await requestProfileSync(token);
+
+            // A cached Clerk token can be stale after key rotation or tab
+            // suspension. Retry once with a freshly minted session token.
+            if (response.status === 401) {
+              const freshToken = await fetchToken({ skipCache: true });
+
+              if (freshToken && freshToken !== token) {
+                response = await requestProfileSync(freshToken);
+              }
+            }
+
+            if (!response.ok) {
+              const result = await response.json().catch(() => ({}));
+              const error = new Error(
+                result.detail || "Failed to synchronize your account.",
+              );
+              error.status = response.status;
+              throw error;
+            }
+
+            synced = true;
+            break;
+          } catch (error) {
+            lastError = error;
+
+            const isTransient =
+              !error.status || error.status >= 500 || error.status === 401 || error.status === 429;
+
+            if (isTransient && attempt < maxAttempts - 1) {
+              await wait(600 * (attempt + 1));
+              continue;
+            }
+
+            throw error;
+          }
+        }
+
+        if (!synced && lastError) {
+          throw lastError;
+        }
+
+        const activeClerkUser = clerkUserRef.current;
+        if (!activeClerkUser) {
+          throw new Error("User session unavailable.");
         }
 
         const primaryEmail =
-          clerkUser.primaryEmailAddress?.emailAddress ??
-          clerkUser.emailAddresses?.[0]?.emailAddress ??
+          activeClerkUser.primaryEmailAddress?.emailAddress ??
+          activeClerkUser.emailAddresses?.[0]?.emailAddress ??
           "";
 
         const fullName =
-          clerkUser.fullName ||
-          [clerkUser.firstName, clerkUser.lastName]
+          activeClerkUser.fullName ||
+          [activeClerkUser.firstName, activeClerkUser.lastName]
             .filter(Boolean)
             .join(" ") ||
           primaryEmail.split("@")[0] ||
           "User";
 
         const nextUser = {
-          id: clerkUser.id,
+          id: activeClerkUser.id,
           name: fullName,
           email: primaryEmail,
-          avatar: clerkUser.imageUrl || "",
+          avatar: activeClerkUser.imageUrl || "",
         };
 
         if (cancelled) return;
@@ -242,14 +320,14 @@ export function WorkspaceProvider({ children }) {
           // Ignore storage errors.
         }
 
-        setProfileSyncedFor(clerkUser.id);
+        setProfileSyncedFor(activeClerkUser.id);
 
         console.log("Clerk user synchronized with Supabase.");
       } catch (error) {
         if (cancelled) return;
 
         console.error("User synchronization failed:", error);
-        setProfileSyncError(error.message);
+        setProfileSyncError(error.message || "Failed to synchronize your account.");
       }
     }
 
@@ -262,8 +340,7 @@ export function WorkspaceProvider({ children }) {
     isLoaded,
     isUserLoaded,
     isSignedIn,
-    clerkUser,
-    getToken,
+    clerkUserId,
     syncRetry,
   ]);
 
@@ -345,21 +422,24 @@ export function WorkspaceProvider({ children }) {
   // ==============================
 
   const getAuthToken = useCallback(async () => {
-    const token = await getToken();
+    const fetchToken = getTokenRef.current;
+    const cachedToken = await fetchToken();
+    const token =
+      cachedToken || (await fetchToken({ skipCache: true }));
 
     if (!token) {
       throw new Error("Authentication token unavailable.");
     }
 
     return token;
-  }, [getToken]);
+  }, []);
 
   // ==============================
   // AI MODELS & PREFERENCES
   // ==============================
 
   const refreshAiModels = useCallback(async () => {
-    if (!isSignedIn || !clerkUser) {
+    if (!isSignedIn || !clerkUserId) {
       setAiModels([]);
       setAiModelsLoading(false);
       setAiModelsError(null);
@@ -373,20 +453,61 @@ export function WorkspaceProvider({ children }) {
       setAiModelsLoading(true);
       setAiModelsError(null);
 
-      const token = await getAuthToken();
-      const result = await fetchAiModels(token);
-      const models = Array.isArray(result?.models)
-        ? result.models
-        : [];
+      let token = await getAuthToken();
+      const maxAttempts = 3;
+      let lastError = null;
+      let lastResult = null;
 
-      setAiModels(models);
-      setUserDefaultAiModel(
-        result?.user_default_model || DEFAULT_AI_MODEL_ID,
-      );
-      setOllamaAvailable(result?.ollama_available !== false);
-      setOllamaError(result?.ollama_error || null);
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          const result = await fetchAiModels(token);
+          const models = Array.isArray(result?.models)
+            ? result.models
+            : [];
 
-      return result;
+          lastResult = result;
+
+          setAiModels(models);
+          setUserDefaultAiModel(
+            result?.user_default_model || DEFAULT_AI_MODEL_ID,
+          );
+          setOllamaAvailable(result?.ollama_available !== false);
+          setOllamaError(result?.ollama_error || null);
+
+          // Retry briefly when Ollama was too busy to answer the
+          // availability check (or the request failed transiently).
+          if (
+            result?.ollama_available === false &&
+            attempt < maxAttempts - 1
+          ) {
+            await wait(700 * (attempt + 1));
+            continue;
+          }
+
+          setAiModelsError(null);
+          return result;
+        } catch (error) {
+          lastError = error;
+
+          if (error?.status === 401) {
+            const freshToken = await getTokenRef.current({ skipCache: true }).catch(
+              () => null,
+            );
+
+            if (freshToken) token = freshToken;
+          }
+
+          if (attempt < maxAttempts - 1) {
+            await wait(700 * (attempt + 1));
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      if (lastError) throw lastError;
+      return lastResult;
     } catch (error) {
       setAiModelsError(
         error.message || "Unable to load AI models.",
@@ -396,7 +517,7 @@ export function WorkspaceProvider({ children }) {
     } finally {
       setAiModelsLoading(false);
     }
-  }, [isSignedIn, clerkUser, getAuthToken]);
+  }, [isSignedIn, clerkUserId, getAuthToken]);
 
   const saveDefaultAiModel = useCallback(
     async (modelId) => {
@@ -431,43 +552,71 @@ export function WorkspaceProvider({ children }) {
   // ==============================
 
   const fetchDocuments = useCallback(async () => {
-    if (!isSignedIn || !clerkUser) {
+    if (!isSignedIn || !clerkUserId) {
       setDocuments([]);
       setDocumentsLoading(false);
-      return;
+      setDocumentsError(null);
+      return [];
     }
 
+    setDocumentsLoading(true);
+    setDocumentsError(null);
+
     try {
-      setDocumentsLoading(true);
-      setDocumentsError(null);
+      const maxAttempts = 3;
+      let lastError = null;
+      let token = await getAuthToken();
 
-      const token = await getAuthToken();
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          const data = await apiRequest("/documents", {
+            token,
+          });
 
-      const data = await apiRequest("/documents", {
-        token,
-      });
+          const mappedDocuments = (data.documents || []).map(mapDocument);
 
-      const mappedDocuments = (data.documents || []).map(mapDocument);
+          setDocuments(mappedDocuments);
+          setDocumentsError(null);
+          return mappedDocuments;
+        } catch (error) {
+          lastError = error;
 
-      setDocuments(mappedDocuments);
+          if (error?.status === 401) {
+            const freshToken = await getTokenRef.current({ skipCache: true }).catch(
+              () => null,
+            );
 
-      return mappedDocuments;
+            if (freshToken) token = freshToken;
+          }
+
+          if (attempt < maxAttempts - 1) {
+            await wait(700 * (attempt + 1));
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      if (lastError) throw lastError;
     } catch (error) {
-      setDocumentsError(error.message);
+      setDocumentsError(
+        error.message || "Unable to load your documents.",
+      );
       console.error("Failed to fetch documents:", error);
       throw error;
     } finally {
       setDocumentsLoading(false);
     }
-  }, [isSignedIn, clerkUser, getAuthToken]);
+  }, [isSignedIn, clerkUserId, getAuthToken]);
 
   // Load documents after the authenticated profile is synchronized.
+  // While sync is still pending (profileSyncedFor === null), keep the
+  // loading state active so pages do not flash their empty states.
   useEffect(() => {
-    if (
-      profileSyncedFor &&
-      profileSyncedFor !== "signed-out"
-    ) {
-      setDocuments([]);
+    if (!profileSyncedFor) return;
+
+    if (profileSyncedFor !== "signed-out") {
       void fetchDocuments().catch(() => {});
     } else {
       setDocuments([]);
@@ -747,6 +896,7 @@ export function WorkspaceProvider({ children }) {
       updatePreferences,
       toggleTheme,
       signOut,
+      getAuthToken,
 
       documents,
       documentsLoading,
@@ -784,6 +934,7 @@ export function WorkspaceProvider({ children }) {
       updatePreferences,
       toggleTheme,
       signOut,
+      getAuthToken,
       documents,
       documentsLoading,
       documentsError,
@@ -827,25 +978,35 @@ export function WorkspaceProvider({ children }) {
 
   if (isSignedIn && profileSyncError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-light-surface">
-        <div className="flex max-w-md flex-col items-center gap-4 p-6 text-center">
-          <h2 className="text-xl font-semibold text-light-on-surface">
+      <div className="flex min-h-screen items-center justify-center bg-light-surface p-6">
+        <div className="flex max-w-md flex-col items-center gap-4 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-8 text-center shadow-lg">
+          <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-light-error-container/40 text-light-error">
+            <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+              sync_problem
+            </span>
+          </div>
+
+          <h2 className="font-headline text-xl font-semibold text-light-on-surface">
             Account synchronization failed
           </h2>
 
-          <p className="text-sm text-light-on-surface-variant">
+          <p className="font-body text-sm text-light-on-surface-variant">
             {profileSyncError}
           </p>
 
           <button
+            type="button"
             onClick={() => {
               setProfileSyncError("");
               setProfileSyncedFor(null);
               setSyncRetry((prev) => prev + 1);
             }}
-            className="rounded-lg bg-light-primary px-5 py-2 text-white"
+            className="inline-flex items-center gap-2 rounded-md bg-light-primary px-5 py-2.5 font-label text-sm font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container"
           >
-            Retry
+            <span className="material-symbols-outlined text-base" aria-hidden="true">
+              refresh
+            </span>
+            Retry Sync
           </button>
         </div>
       </div>

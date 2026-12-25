@@ -58,7 +58,7 @@ export default function Topbar({
   }, [openMenu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-gutter-lg lg:px-page-margin">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-md border-b border-light-outline-variant bg-light-surface-container-low px-gutter-lg lg:px-page-margin">
       <div className="flex min-w-0 flex-1 items-center gap-gutter-lg">
         <button
           type="button"
