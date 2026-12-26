@@ -8,6 +8,7 @@ import Select from "../components/Select";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { DEFAULT_AI_MODEL_ID } from "../services/models";
+import { formatBytes } from "../utils/formatBytes";
 
 const TABS = [
   { id: "profile", label: "Profile & Account", icon: "person" },
@@ -22,15 +23,6 @@ const inputClass =
 
 const cardClass =
   "flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm";
-
-function formatBytes(bytes) {
-  if (bytes == null) return "—";
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return (
-    parseFloat((bytes / Math.pow(1024, i)).toFixed(2)) + " " + sizes[i]
-  );
-}
 
 function ToggleRow({ id, label, description, checked, onChange }) {
   return (
@@ -80,6 +72,8 @@ export default function Settings() {
     updatePreferences,
     signOut,
     documents,
+    documentsLoading,
+    documentsError,
     aiModels,
     aiModelsLoading,
     aiModelsError,
@@ -154,19 +148,32 @@ export default function Settings() {
       (model) => model.id === DEFAULT_AI_MODEL_ID,
     );
 
-  // Storage quota is a soft reference for the usage bar.
-  const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
+  // Storage quota is a soft reference for the usage bar (5 GB decimal).
+  const STORAGE_QUOTA_BYTES = 5_000_000_000;
 
-  const totalStorageBytes = useMemo(
-    () =>
-      documents.reduce((sum, doc) => sum + (doc.sizeBytes ?? 0), 0),
+  const unmeasuredDocumentCount = useMemo(
+    () => documents.filter((doc) => doc.sizeBytes == null).length,
     [documents],
   );
 
-  const storageUsedPercent = Math.min(
-    Math.round((totalStorageBytes / STORAGE_QUOTA_BYTES) * 100),
-    100,
-  );
+  // Never silently report 0 when one or more document sizes could not be
+  // resolved from the backend; surface the incomplete state instead.
+  const totalStorageBytes = useMemo(() => {
+    if (unmeasuredDocumentCount > 0) return null;
+
+    return documents.reduce(
+      (sum, doc) => sum + (doc.sizeBytes ?? 0),
+      0,
+    );
+  }, [documents, unmeasuredDocumentCount]);
+
+  const storageUsedPercent =
+    totalStorageBytes == null
+      ? 0
+      : Math.min(
+          (totalStorageBytes / STORAGE_QUOTA_BYTES) * 100,
+          100,
+        );
 
   // --------------------------------------------------
   // PROFILE
@@ -569,47 +576,84 @@ export default function Settings() {
 
                 {/* WORKSPACE USAGE */}
 
-                <div className={cardClass}>
+                <div className={`${cardClass} dark:bg-dark-surface-container-lowest`}>
                   <div className="flex items-center justify-between gap-gutter-md">
                     <div>
-                      <h2 className="font-headline text-headline-sm text-light-on-surface">
+                      <h2 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
                         Workspace Usage
                       </h2>
 
-                      <p className="font-body text-body-sm text-light-on-surface-variant">
-                        Active documents and vector storage allocation
-                        for your account.
+                      <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Storage used by your uploaded documents.
                       </p>
                     </div>
 
-                    <span className="font-mono text-mono-sm text-light-on-surface">
-                      {documents.length} documents
+                    <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
+                      {documentsLoading ? "Loading..." : `${documents.length} documents`}
                     </span>
                   </div>
 
-                  <div className="flex flex-col gap-gutter-xs">
-                    <div className="flex justify-between font-body text-body-sm text-light-on-surface-variant">
-                      <span>{formatBytes(totalStorageBytes)} used</span>
-                      <span>
-                        {documents.length} documents
-                      </span>
+                  {documentsLoading ? (
+                    <div className="flex flex-col gap-gutter-md animate-pulse">
+                      <div className="h-8 w-32 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                      <div className="h-2 w-full rounded-full bg-light-surface-container dark:bg-dark-surface-container" />
+                      <div className="h-3 w-48 rounded bg-light-surface-container dark:bg-dark-surface-container" />
                     </div>
-
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container">
-                      <div
-                        className="h-full rounded-full bg-light-primary transition-all"
-                        style={{ width: `${storageUsedPercent}%` }}
-                      />
-                    </div>
-
-                    {totalStorageBytes > 0 && (
-                      <p className="font-body text-body-xs text-light-on-surface-variant">
-                        {storageUsedPercent}% of {formatBytes(
-                          STORAGE_QUOTA_BYTES,
-                        )} quota
+                  ) : documentsError ? (
+                    <div className="rounded border border-light-outline-variant dark:border-dark-outline-variant p-gutter-md">
+                      <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Unable to load storage information.
                       </p>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-gutter-md">
+                      <div>
+                        <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+                          {formatBytes(totalStorageBytes)}
+                        </p>
+
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {totalStorageBytes == null
+                            ? `${unmeasuredDocumentCount} document ${unmeasuredDocumentCount === 1 ? "size" : "sizes"} unavailable`
+                            : "Storage used"}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col gap-gutter-xs">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-light-surface-container dark:bg-dark-surface-container">
+                          <div
+                            className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-700 ease-out"
+                            style={{ width: `${storageUsedPercent}%` }}
+                          />
+                        </div>
+
+                        <div className="flex justify-between font-body text-body-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          <span>
+                            {totalStorageBytes == null
+                              ? "Unavailable"
+                              : `${storageUsedPercent.toFixed(2)}% used`}
+                          </span>
+                          <span>5 GB reference allocation</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-light-outline-variant/50 dark:border-dark-outline-variant/50 pt-gutter-md">
+                        <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          Uploaded documents
+                        </span>
+
+                        <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+                          {documents.length}
+                        </span>
+                      </div>
+
+                      {documents.length === 0 && (
+                        <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          No documents uploaded yet. Upload a document to start using storage.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             )}

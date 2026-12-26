@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
-import { apiRequest } from "../services/api";
+import { apiRequest, withTokenRefresh } from "../services/api";
 import {
   DEFAULT_AI_MODEL_ID,
   fetchAiModels,
@@ -15,6 +15,7 @@ import {
   markNotificationRead,
 } from "../services/notifications";
 import { formatDocumentDate } from "../data/documents";
+import { formatBytes } from "../utils/formatBytes";
 import { WorkspaceContext } from "./workspaceContext";
 
 const STORAGE_KEYS = {
@@ -76,15 +77,6 @@ function getFileType(fileName) {
   return "PDF";
 }
 
-function formatBytes(bytes) {
-  if (bytes == null) return "—";
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return (
-    parseFloat((bytes / Math.pow(1024, i)).toFixed(2)) + " " + sizes[i]
-  );
-}
-
 function mapDocument(doc) {
   const statusMap = {
     processed: "Completed",
@@ -102,7 +94,7 @@ function mapDocument(doc) {
       ? formatDocumentDate(doc.created_at)
       : "—",
     status: statusMap[doc.status] ?? "Processing",
-    sizeBytes: doc.size_bytes ?? 0,
+    sizeBytes: doc.size_bytes ?? null,
     size:
       doc.size_bytes != null
         ? formatBytes(doc.size_bytes)
@@ -144,6 +136,11 @@ export function WorkspaceProvider({ children }) {
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(null);
 
+  // Local upload tasks are shown immediately while each file uploads so the
+  // library never appears idle or hides a file that failed to upload.
+  const [uploadTasks, setUploadTasks] = useState([]);
+  const uploadRunRef = useRef(0);
+
   const [aiModels, setAiModels] = useState([]);
   const [aiModelsLoading, setAiModelsLoading] = useState(false);
   const [aiModelsError, setAiModelsError] = useState(null);
@@ -170,9 +167,13 @@ export function WorkspaceProvider({ children }) {
 
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
   const clerkUserId = clerkUser?.id ?? null;
+  const clerkUserIdRef = useRef(clerkUserId);
+  clerkUserIdRef.current = clerkUserId;
 
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
+
+  const fetchNotificationsRef = useRef(null);
 
   const clerkUserRef = useRef(clerkUser);
   clerkUserRef.current = clerkUser;
@@ -202,8 +203,10 @@ export function WorkspaceProvider({ children }) {
     let cancelled = false;
 
     if (!isSignedIn || !clerkUserId) {
+      uploadRunRef.current += 1;
       setUser({});
       setDocuments([]);
+      setUploadTasks([]);
       setDocumentsLoading(false);
       setDocumentsError(null);
 
@@ -442,9 +445,9 @@ export function WorkspaceProvider({ children }) {
   // AUTHENTICATED API TOKEN
   // ==============================
 
-  const getAuthToken = useCallback(async () => {
+  const getAuthToken = useCallback(async (options = {}) => {
     const fetchToken = getTokenRef.current;
-    const cachedToken = await fetchToken();
+    const cachedToken = options.skipCache ? null : await fetchToken();
     const token =
       cachedToken || (await fetchToken({ skipCache: true }));
 
@@ -454,6 +457,32 @@ export function WorkspaceProvider({ children }) {
 
     return token;
   }, []);
+
+  // Clear account-scoped data immediately when the Clerk user changes so
+  // a previous account's documents/models never linger during sync.
+  useEffect(() => {
+    if (
+      !clerkUserId ||
+      !profileSyncedFor ||
+      profileSyncedFor === "signed-out" ||
+      profileSyncedFor === clerkUserId
+    ) {
+      return;
+    }
+
+    uploadRunRef.current += 1;
+    setDocuments([]);
+    setUploadTasks([]);
+    setDocumentsLoading(true);
+    setDocumentsError(null);
+    setNotifications([]);
+    setAiModels([]);
+    setAiModelsLoading(false);
+    setAiModelsError(null);
+    setUserDefaultAiModel(DEFAULT_AI_MODEL_ID);
+    setOllamaAvailable(null);
+    setOllamaError(null);
+  }, [clerkUserId, profileSyncedFor]);
 
   // ==============================
   // AI MODELS & PREFERENCES
@@ -572,7 +601,7 @@ export function WorkspaceProvider({ children }) {
   // FETCH DOCUMENTS
   // ==============================
 
-  const fetchDocuments = useCallback(async () => {
+  const fetchDocuments = useCallback(async ({ silent = false } = {}) => {
     if (!isSignedIn || !clerkUserId) {
       setDocuments([]);
       setDocumentsLoading(false);
@@ -580,8 +609,10 @@ export function WorkspaceProvider({ children }) {
       return [];
     }
 
-    setDocumentsLoading(true);
-    setDocumentsError(null);
+    if (!silent) {
+      setDocumentsLoading(true);
+      setDocumentsError(null);
+    }
 
     try {
       const maxAttempts = 3;
@@ -621,13 +652,17 @@ export function WorkspaceProvider({ children }) {
 
       if (lastError) throw lastError;
     } catch (error) {
-      setDocumentsError(
-        error.message || "Unable to load your documents.",
-      );
+      if (!silent) {
+        setDocumentsError(
+          error.message || "Unable to load your documents.",
+        );
+      }
       console.error("Failed to fetch documents:", error);
       throw error;
     } finally {
-      setDocumentsLoading(false);
+      if (!silent) {
+        setDocumentsLoading(false);
+      }
     }
   }, [isSignedIn, clerkUserId, getAuthToken]);
 
@@ -647,6 +682,50 @@ export function WorkspaceProvider({ children }) {
       setNotifications([]);
     }
   }, [profileSyncedFor, fetchDocuments]);
+
+  // Poll while any uploaded document is still being indexed so progress cards
+  // transition to Completed/Failed without requiring a manual refresh.
+  const processingDocumentsKey = documents
+    .filter((document) => document.status === "Processing")
+    .map((document) => document.id)
+    .join(",");
+
+  useEffect(() => {
+    if (
+      !profileSyncedFor ||
+      profileSyncedFor === "signed-out" ||
+      !processingDocumentsKey
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let timerId = null;
+    let attempts = 0;
+
+    async function pollProcessingDocuments() {
+      try {
+        await fetchDocuments({ silent: true });
+      } catch {
+        // Keep polling; transient network errors should not hide progress.
+      }
+
+      attempts += 1;
+
+      if (!cancelled && attempts < 240) {
+        timerId = window.setTimeout(pollProcessingDocuments, 2500);
+      }
+    }
+
+    timerId = window.setTimeout(pollProcessingDocuments, 1500);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [processingDocumentsKey, profileSyncedFor, fetchDocuments]);
 
   // Load AI model availability and the user's saved default model.
   useEffect(() => {
@@ -677,20 +756,69 @@ export function WorkspaceProvider({ children }) {
       if (files.length === 0) return [];
 
       const allowedExtensions = [".pdf", ".docx", ".pptx", ".txt", ".md"];
-      const uploadedDocuments = [];
+      const startingUserId = clerkUserIdRef.current;
+      const runId = ++uploadRunRef.current;
+
+      const isStale = () => {
+        if (runId !== uploadRunRef.current) return true;
+        if (clerkUserIdRef.current !== startingUserId) return true;
+        return false;
+      };
+
+      const makeAbortError = () => {
+        const error = new Error("Upload cancelled.");
+        error.name = "AbortError";
+        return error;
+      };
 
       const throwIfAborted = () => {
-        if (signal?.aborted) {
-          const error = new Error("Upload cancelled.");
-          error.name = "AbortError";
-          throw error;
+        if (signal?.aborted || isStale()) {
+          throw makeAbortError();
         }
       };
 
-      const token = await getAuthToken();
+      const tasks = files.map((file, index) => ({
+        id: `upload-${Date.now()}-${index}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`,
+        name: file.name,
+        sizeBytes: file.size,
+        type: getFileType(file.name),
+        status: "queued",
+        error: null,
+        createdAt: new Date().toISOString(),
+      }));
+
+      setUploadTasks((previous) => [
+        ...previous.filter((task) => task.status !== "failed"),
+        ...tasks,
+      ]);
+
+      const updateTask = (taskId, patch) => {
+        if (isStale()) return;
+        setUploadTasks((previous) =>
+          previous.map((task) =>
+            task.id === taskId ? { ...task, ...patch } : task,
+          ),
+        );
+      };
+
+      const removeTask = (taskId) => {
+        if (isStale()) return;
+        setUploadTasks((previous) =>
+          previous.filter((task) => task.id !== taskId),
+        );
+      };
+
+      const uploadedDocuments = [];
+      let currentTaskId = null;
 
       try {
-        for (const file of files) {
+        for (let index = 0; index < files.length; index += 1) {
+          const file = files[index];
+          const task = tasks[index];
+          currentTaskId = task.id;
+
           throwIfAborted();
 
           const extension = file.name
@@ -698,42 +826,93 @@ export function WorkspaceProvider({ children }) {
             .toLowerCase();
 
           if (!allowedExtensions.includes(extension)) {
-            throw new Error(`Unsupported file type: ${file.name}`);
+            const message = `Unsupported file type: ${file.name}`;
+            updateTask(task.id, { status: "failed", error: message });
+            throw new Error(message);
           }
 
           if (file.size > 50 * 1024 * 1024) {
-            throw new Error(`${file.name} exceeds the 50 MB limit.`);
+            const message = `${file.name} exceeds the 50 MB limit.`;
+            updateTask(task.id, { status: "failed", error: message });
+            throw new Error(message);
           }
+
+          updateTask(task.id, { status: "uploading", error: null });
 
           const formData = new FormData();
           formData.append("file", file);
 
-          const result = await apiRequest("/documents/upload", {
-            method: "POST",
-            token,
-            body: formData,
-            signal,
-          });
+          const result = await withTokenRefresh(
+            getAuthToken,
+            (token) =>
+              apiRequest("/documents/upload", {
+                method: "POST",
+                token,
+                body: formData,
+                signal,
+              }),
+          );
+
+          throwIfAborted();
 
           if (!result.success) {
-            throw new Error(
-              result.message || `Failed to process ${file.name}.`,
-            );
+            const message =
+              result.message || `Failed to process ${file.name}.`;
+            updateTask(task.id, { status: "failed", error: message });
+            throw new Error(message);
           }
 
           uploadedDocuments.push(result.document);
+          currentTaskId = null;
+
+          // Fetch immediately so the backend document card (Processing or
+          // Completed) replaces the local upload card without a gap.
+          await fetchDocuments({ silent: true }).catch(() => {});
+          removeTask(task.id);
         }
+
+        await fetchNotificationsRef.current?.().catch(() => {});
+
+        return uploadedDocuments;
       } catch (error) {
-        if (uploadedDocuments.length > 0) {
-          await fetchDocuments().catch(() => {});
+        if (isStale()) {
+          return uploadedDocuments;
         }
+
+        const isAbort = error?.name === "AbortError";
+
+        if (isAbort) {
+          setUploadTasks((previous) =>
+            previous.filter((task) => task.status !== "queued"),
+          );
+          // Remove the active upload task as well; cancellation is not a
+          // failed document.
+          if (currentTaskId) {
+            removeTask(currentTaskId);
+          }
+        } else if (currentTaskId) {
+          updateTask(currentTaskId, {
+            status: "failed",
+            error: error?.message || "Upload failed.",
+          });
+          setUploadTasks((previous) =>
+            previous.map((task) =>
+              task.status === "queued" && task.id !== currentTaskId
+                ? { ...task, status: "failed", error: "Upload stopped." }
+                : task,
+            ),
+          );
+        }
+
+        await fetchDocuments({ silent: true }).catch(() => {});
         throw error;
+      } finally {
+        if (!isStale()) {
+          setUploadTasks((previous) =>
+            previous.filter((task) => task.status !== "queued"),
+          );
+        }
       }
-
-      await fetchDocuments();
-      await fetchNotificationsFromBackend();
-
-      return uploadedDocuments;
     },
     [getAuthToken, fetchDocuments],
   );
@@ -836,8 +1015,10 @@ export function WorkspaceProvider({ children }) {
     try {
       await clerkSignOut();
     } finally {
+      uploadRunRef.current += 1;
       setUser({});
       setDocuments([]);
+      setUploadTasks([]);
       setDocumentsLoading(false);
       setDocumentsError(null);
       setProfileSyncedFor(null);
@@ -893,6 +1074,8 @@ export function WorkspaceProvider({ children }) {
       setNotificationsLoading(false);
     }
   }, [isSignedIn, clerkUserId, getAuthToken]);
+
+  fetchNotificationsRef.current = fetchNotificationsFromBackend;
 
   // ==============================
   // NOTIFICATION ACTIONS
@@ -956,9 +1139,11 @@ export function WorkspaceProvider({ children }) {
   // ==============================
 
   const resetWorkspace = useCallback(() => {
+    uploadRunRef.current += 1;
     setUser({});
     setPreferences(DEFAULT_PREFERENCES);
     setDocuments([]);
+    setUploadTasks([]);
     setNotifications([]);
     setChats([]);
     setAiModels([]);
@@ -985,6 +1170,31 @@ export function WorkspaceProvider({ children }) {
     [notifications],
   );
 
+  const dismissUploadTask = useCallback((taskId) => {
+    setUploadTasks((previous) =>
+      previous.filter((task) => task.id !== taskId),
+    );
+  }, []);
+
+  const pendingUploadDocuments = useMemo(
+    () =>
+      uploadTasks.map((task) => ({
+        id: task.id,
+        name: task.name,
+        type: task.type,
+        createdAt: task.createdAt,
+        date: "Just now",
+        status: task.status === "failed" ? "Failed" : "Uploading",
+        uploadStage: task.status,
+        uploadError: task.error,
+        sizeBytes: task.sizeBytes,
+        size: formatBytes(task.sizeBytes),
+        progress: null,
+        isLocalUpload: true,
+      })),
+    [uploadTasks],
+  );
+
   // ==============================
   // CONTEXT VALUE
   // ==============================
@@ -1002,7 +1212,9 @@ export function WorkspaceProvider({ children }) {
       documents,
       documentsLoading,
       documentsError,
+      pendingUploadDocuments,
       uploadDocuments,
+      dismissUploadTask,
       fetchDocuments,
       renameDocument,
       deleteDocument,
@@ -1039,7 +1251,9 @@ export function WorkspaceProvider({ children }) {
       documents,
       documentsLoading,
       documentsError,
+      pendingUploadDocuments,
       uploadDocuments,
+      dismissUploadTask,
       fetchDocuments,
       renameDocument,
       deleteDocument,

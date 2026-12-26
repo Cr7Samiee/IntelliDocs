@@ -1,4 +1,5 @@
 
+from functools import lru_cache
 from pathlib import Path
 
 from docx import Document as DocxDocument
@@ -8,6 +9,62 @@ from pypdf import PdfReader
 
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md"}
+
+# PDF pages are rasterized at this DPI before OCR for scanned/image pages.
+OCR_RENDER_DPI = 200
+
+
+@lru_cache(maxsize=1)
+def _get_ocr_engine():
+    """Lazily initialize the local RapidOCR engine once per process."""
+    try:
+        import logging
+
+        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
+        from rapidocr import RapidOCR
+    except ImportError as error:
+        raise ValueError(
+            "OCR support is unavailable. Install rapidocr, onnxruntime "
+            "and pypdfium2 to read scanned PDFs."
+        ) from error
+
+    return RapidOCR()
+
+
+def _ocr_pdf_page(path: Path, page_index: int) -> str:
+    """Render one PDF page locally and OCR its text without network calls."""
+    try:
+        import pypdfium2 as pdfium
+    except ImportError as error:
+        raise ValueError(
+            "OCR support is unavailable. Install pypdfium2 to render "
+            "scanned PDF pages."
+        ) from error
+
+    with pdfium.PdfDocument(str(path)) as pdf:
+        page = pdf[page_index]
+        try:
+            bitmap = page.render(scale=OCR_RENDER_DPI / 72)
+            try:
+                image = bitmap.to_pil().copy()
+            finally:
+                bitmap.close()
+        finally:
+            page.close()
+
+    result = _get_ocr_engine()(image)
+    texts = getattr(result, "txts", None)
+
+    if texts is None and isinstance(result, dict):
+        texts = result.get("txts") or []
+
+    lines = [
+        str(line).strip()
+        for line in (texts or [])
+        if str(line).strip()
+    ]
+
+    return "\n".join(lines)
 
 
 def _sanitize_text(text: str) -> str:
@@ -84,15 +141,37 @@ def _load_pdf(path: Path, metadata: dict) -> list[Document]:
 
     for page_number, page in enumerate(reader.pages, start=1):
         text = page.extract_text() or ""
+        used_ocr = False
+
+        # Scanned PDFs have no embedded text layer. Fall back to local OCR
+        # for those pages while keeping normal PDF extraction fast.
+        if not text.strip():
+            try:
+                ocr_text = _ocr_pdf_page(path, page_number - 1)
+            except Exception as ocr_error:
+                print(
+                    f"PDF OCR error on page {page_number}:",
+                    repr(ocr_error),
+                )
+                ocr_text = ""
+
+            if ocr_text.strip():
+                text = ocr_text
+                used_ocr = True
 
         if text.strip():
+            page_metadata = {
+                **metadata,
+                "page": page_number,
+            }
+
+            if used_ocr:
+                page_metadata["ocr"] = True
+
             documents.append(
                 Document(
                     page_content=text.strip(),
-                    metadata={
-                        **metadata,
-                        "page": page_number,
-                    },
+                    metadata=page_metadata,
                 )
             )
 

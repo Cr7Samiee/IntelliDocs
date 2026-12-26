@@ -14,6 +14,7 @@ const WORKSPACE_LINKS = [
 const AI_TOOL_LINKS = [
   { to: "/summaries", label: "Summaries", icon: "summarize" },
   { to: "/mcqs", label: "MCQ Generator", icon: "quiz" },
+  { to: "/flashcards", label: "Flashcards", icon: "style" },
 ];
 
 const PREFERENCE_LINKS = [

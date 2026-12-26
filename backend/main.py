@@ -1,19 +1,22 @@
-
 import os
 from pathlib import Path
 
 import httpx
-from api.documents import router as documents_router
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from services.clerk_auth import get_current_user
-from services.supabase_client import supabase
+from api.documents import router as documents_router
 from api.chat import router as chat_router
 from api.ai_models import router as ai_models_router
 from api.summaries import router as summaries_router
+from api.flashcards import router as flashcards_router
 from api.notifications import router as notifications_router
+
+from services.clerk_auth import get_current_user
+from services.supabase_client import supabase
+from services.storage_usage import resolve_documents_storage
+
 
 # Load backend environment variables
 BASE_DIR = Path(__file__).resolve().parent
@@ -21,18 +24,31 @@ load_dotenv(BASE_DIR / ".env")
 
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
 
+
+# ==============================
+# FASTAPI APPLICATION
+# ==============================
+
 app = FastAPI(
     title="IntelliDocs API",
     description="An AI-powered document assistant.",
     version="1.0.0"
 )
+
+
+# Register API routers
 app.include_router(documents_router)
 app.include_router(chat_router)
 app.include_router(ai_models_router)
 app.include_router(summaries_router)
+app.include_router(flashcards_router)
 app.include_router(notifications_router)
 
-# CORS Configuration
+
+# ==============================
+# CORS CONFIGURATION
+# ==============================
+
 ALLOWED_ORIGINS = [
     "http://localhost:5173",
 ]
@@ -46,19 +62,28 @@ app.add_middleware(
 )
 
 
-# Home Route
+# ==============================
+# HOME ROUTE
+# ==============================
+
 @app.get("/")
 def home():
     return {
         "project": "IntelliDocs",
         "message": "Welcome to IntelliDocs – Your Intelligent Document Assistant!",
-        "description": "Upload, explore, and interact with your documents using AI-powered features.",
+        "description": (
+            "Upload, explore, and interact with your documents "
+            "using AI-powered features."
+        ),
         "status": "API is running successfully",
         "version": "1.0.0"
     }
 
 
-# Backend Health Check
+# ==============================
+# BACKEND HEALTH CHECK
+# ==============================
+
 @app.get("/health")
 def health_check():
     return {
@@ -68,7 +93,10 @@ def health_check():
     }
 
 
-# Supabase Database Health Check
+# ==============================
+# SUPABASE DATABASE HEALTH CHECK
+# ==============================
+
 @app.get("/supabase-health")
 def supabase_health_check():
     try:
@@ -80,14 +108,19 @@ def supabase_health_check():
             "message": "Successfully connected to Supabase database."
         }
 
-    except Exception:
+    except Exception as error:
+        print("Supabase health check error:", repr(error))
+
         raise HTTPException(
             status_code=503,
             detail="Unable to connect to Supabase database."
         )
 
 
-# About Route
+# ==============================
+# ABOUT ROUTE
+# ==============================
+
 @app.get("/about")
 def about():
     return {
@@ -99,8 +132,8 @@ def about():
             "React",
             "Clerk Authentication",
             "LangChain",
-            "Google Gemini",
             "Hugging Face",
+            "Ollama",
             "Supabase PostgreSQL",
             "Supabase Storage",
             "pgvector"
@@ -108,7 +141,10 @@ def about():
     }
 
 
-# Protected Clerk Authentication Check
+# ==============================
+# CLERK AUTHENTICATION CHECK
+# ==============================
+
 @app.get("/auth/me")
 def get_authenticated_user(
     current_user: dict = Depends(get_current_user)
@@ -120,7 +156,10 @@ def get_authenticated_user(
     }
 
 
-# Synchronize Clerk User with Supabase
+# ==============================
+# SYNCHRONIZE CLERK USER WITH SUPABASE
+# ==============================
+
 @app.post("/auth/sync")
 def sync_user(
     current_user: dict = Depends(get_current_user)
@@ -134,7 +173,7 @@ def sync_user(
     clerk_user_id = current_user["clerk_user_id"]
 
     try:
-        # Retrieve verified user's profile from Clerk
+        # Retrieve verified user's profile from Clerk.
         response = httpx.get(
             f"https://api.clerk.com/v1/users/{clerk_user_id}",
             headers={
@@ -146,7 +185,7 @@ def sync_user(
         response.raise_for_status()
         clerk_user = response.json()
 
-        # Extract primary email
+        # Extract primary email.
         email_addresses = clerk_user.get("email_addresses", [])
         primary_email_id = clerk_user.get("primary_email_address_id")
 
@@ -159,7 +198,7 @@ def sync_user(
             None
         )
 
-        # Extract profile information
+        # Extract profile information.
         first_name = clerk_user.get("first_name") or ""
         last_name = clerk_user.get("last_name") or ""
 
@@ -172,7 +211,7 @@ def sync_user(
             "avatar_url": clerk_user.get("image_url")
         }
 
-        # Insert or update user in Supabase
+        # Insert or update user in Supabase.
         supabase.table("users").upsert(
             user_data,
             on_conflict="id"
@@ -184,20 +223,27 @@ def sync_user(
             "user": user_data
         }
 
-    except httpx.HTTPError:
+    except httpx.HTTPError as error:
+        print("Clerk synchronization error:", repr(error))
+
         raise HTTPException(
             status_code=502,
             detail="Unable to retrieve user profile from Clerk."
         )
 
-    except Exception:
+    except Exception as error:
+        print("Supabase user synchronization error:", repr(error))
+
         raise HTTPException(
             status_code=500,
             detail="Unable to synchronize user with Supabase."
         )
 
 
-# Dashboard statistics for the authenticated user
+# ==============================
+# DASHBOARD STATISTICS
+# ==============================
+
 @app.get("/dashboard/stats")
 def get_dashboard_stats(
     current_user: dict = Depends(get_current_user)
@@ -205,34 +251,54 @@ def get_dashboard_stats(
     clerk_user_id = current_user["clerk_user_id"]
 
     try:
-        # Exact count of all documents belonging to the authenticated user.
-        count_response = (
+        # Retrieve only the authenticated user's own documents, newest
+        # first. Ownership is always derived from the verified Clerk token.
+        response = (
             supabase.table("documents")
-            .select("*", count="exact")
-            .eq("user_id", clerk_user_id)
-            .execute()
-        )
-        total_documents = count_response.count if count_response.count is not None else 0
-
-        # Latest five documents for the authenticated user.
-        recent_response = (
-            supabase.table("documents")
-            .select("id, filename, file_type, status, created_at")
+            .select(
+                "id, filename, file_type, status, created_at, "
+                "file_path, size_bytes"
+            )
             .eq("user_id", clerk_user_id)
             .order("created_at", desc=True)
-            .limit(5)
             .execute()
         )
-        recent_documents = recent_response.data or []
+
+        documents = response.data or []
+
+        usage = resolve_documents_storage(
+            clerk_user_id,
+            documents,
+        )
+
+        resolved_documents = usage["documents"]
+
+        recent_documents = [
+            {
+                "id": document.get("id"),
+                "filename": document.get("filename"),
+                "file_type": document.get("file_type"),
+                "status": document.get("status"),
+                "created_at": document.get("created_at"),
+                "size_bytes": document.get("size_bytes"),
+            }
+            for document in resolved_documents[:5]
+        ]
 
         return {
-            "total_documents": total_documents,
+            "total_documents": len(documents),
             "total_queries": 0,
-            "storage_used": None,
+            "storage_used": usage["storage_used"],
+            "storage_known_bytes": usage["known_bytes"],
+            "storage_unmeasured_documents": len(
+                usage["unmeasured_document_ids"]
+            ),
             "recent_documents": recent_documents,
         }
 
-    except Exception:
+    except Exception as error:
+        print("Dashboard statistics error:", repr(error))
+
         raise HTTPException(
             status_code=500,
             detail="Unable to retrieve dashboard statistics."

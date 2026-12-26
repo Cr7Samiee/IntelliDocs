@@ -4,6 +4,7 @@ import { WorkspaceProvider } from "./context/WorkspaceProvider";
 import AiChat from "./pages/AiChat";
 import Dashboard from "./pages/Dashboard";
 import DocumentWorkspace from "./pages/DocumentWorkspace";
+import Flashcards from "./pages/Flashcards";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import McqGenerator from "./pages/McqGenerator";
@@ -29,6 +30,7 @@ function App() {
             <Route path="/chat" element={<AiChat />} />
             <Route path="/summaries" element={<Summaries />} />
             <Route path="/mcqs" element={<McqGenerator />} />
+            <Route path="/flashcards" element={<Flashcards />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/" element={<Landing />} />
             <Route path="*" element={<Navigate to="/login" replace />} />

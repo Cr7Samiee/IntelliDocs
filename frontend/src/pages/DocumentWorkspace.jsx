@@ -303,7 +303,7 @@ export default function DocumentWorkspace() {
                 key={fileUrl}
                 title={documentName}
                 src={`${fileUrl}#view=FitH`}
-                className="min-h-[70vh] w-full flex-1 bg-white"
+                className="min-h-[70vh] w-full flex-1 bg-light-surface-container-lowest"
               />
             ) : (
               <div className="flex-1 overflow-auto p-gutter-lg">
