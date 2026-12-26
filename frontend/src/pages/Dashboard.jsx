@@ -12,7 +12,8 @@ import {
   formatStatus,
   getStatusVariant,
 } from "../data/documents";
-import { apiRequest } from "../services/api";
+import { apiRequest, withTokenRefresh } from "../services/api";
+import { formatBytes } from "../utils/formatBytes";
 
 const statCard =
   "flex h-full flex-col justify-between gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm";
@@ -20,15 +21,34 @@ const statCard =
 const statIcon =
   "inline-flex h-9 w-9 items-center justify-center rounded bg-light-surface-container-low text-light-primary";
 
+// Display reference only. This is not an enforced storage limit (5 GB decimal).
+const STORAGE_QUOTA_BYTES = 5_000_000_000;
+
+const DOCUMENT_STATUS_MAP = {
+  processed: "Completed",
+  processing: "Processing",
+  uploading: "Uploading",
+  failed: "Failed",
+};
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const showToast = useToast();
-  const { documents, documentsLoading, uploadDocuments, deleteDocument, getAuthToken } =
-    useWorkspace();
+
+  const {
+    documents,
+    documentsLoading,
+    pendingUploadDocuments,
+    uploadDocuments,
+    dismissUploadTask,
+    deleteDocument,
+    getAuthToken,
+  } = useWorkspace();
 
   // Clerk user information
   const { isLoaded, user } = useUser();
   const { isSignedIn, isLoaded: clerkLoaded } = useAuth();
+  const clerkUserId = user?.id ?? null;
 
   const userName =
     user?.firstName ||
@@ -48,31 +68,72 @@ export default function Dashboard() {
   const [openMenuDocId, setOpenMenuDocId] = useState(null);
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState(null);
+  const statsRequestRef = useRef(0);
 
   // Fetch dashboard statistics from the authenticated backend.
-  const fetchStats = useCallback(async () => {
-    if (!isSignedIn || !clerkLoaded) return;
+  const fetchStats = useCallback(async ({ silent = false } = {}) => {
+    if (!isSignedIn || !clerkLoaded || !clerkUserId) {
+      setStatsLoading(false);
+      return;
+    }
+
+    const requestId = ++statsRequestRef.current;
 
     try {
-      setStatsLoading(true);
-      const token = await getAuthToken();
+      if (!silent) {
+        setStatsLoading(true);
+        setStatsError(null);
+      }
 
-      const data = await apiRequest("/dashboard/stats", { token });
+      const data = await withTokenRefresh(getAuthToken, (token) =>
+        apiRequest("/dashboard/stats", { token }),
+      );
+
+      if (requestId !== statsRequestRef.current) return;
+
       setStats(data);
     } catch (error) {
+      if (requestId !== statsRequestRef.current) return;
+
       console.error("Failed to fetch dashboard stats:", error);
+      if (!silent) {
+        setStatsError(error.message || "Unable to load workspace statistics.");
+      }
     } finally {
-      setStatsLoading(false);
+      if (!silent && requestId === statsRequestRef.current) {
+        setStatsLoading(false);
+      }
     }
-  }, [isSignedIn, clerkLoaded, getAuthToken]);
+  }, [isSignedIn, clerkLoaded, clerkUserId, getAuthToken]);
+
+  // Reset account-scoped stats whenever the signed-in Clerk user changes.
+  useEffect(() => {
+    setStats(null);
+    setStatsError(null);
+    setStatsLoading(true);
+  }, [clerkUserId]);
 
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
 
-  // Close document menu when clicking outside
+  // Calculate storage usage.
+  const storageBytes = stats?.storage_used;
+  const unmeasuredDocuments = stats?.storage_unmeasured_documents ?? 0;
+  const storageIncomplete = stats != null && unmeasuredDocuments > 0;
+
+  const storageUsedPercent =
+    storageBytes == null
+      ? 0
+      : Math.min(
+          (Math.max(0, storageBytes) / STORAGE_QUOTA_BYTES) * 100,
+          100,
+        );
+
+  // Close document menu when clicking outside.
   useEffect(() => {
     if (!openMenuDocId) return undefined;
 
@@ -100,14 +161,24 @@ export default function Dashboard() {
     };
   }, [openMenuDocId]);
 
-  const recentDocuments = (stats?.recent_documents || []).map((doc) => ({
-    id: doc.id,
-    name: doc.filename,
-    type: doc.file_type,
-    date: formatDocumentDate(doc.created_at),
-    status: doc.status ?? "Completed",
-    size: doc.size ?? "—",
-  }));
+  const recentDocuments = [
+    ...pendingUploadDocuments.map((document) => ({
+      ...document,
+      stage: document.uploadStage,
+      error: document.uploadError,
+    })),
+    ...(stats?.recent_documents || []).map((doc) => ({
+      id: doc.id,
+      name: doc.filename,
+      type: doc.file_type,
+      date: formatDocumentDate(doc.created_at),
+      status: DOCUMENT_STATUS_MAP[doc.status] ?? doc.status ?? "Completed",
+      size: formatBytes(doc.size_bytes),
+      isLocalUpload: false,
+      error: null,
+    })),
+  ];
+
   const query = search.trim().toLowerCase();
 
   const visibleDocuments = recentDocuments.filter((document) => {
@@ -123,6 +194,37 @@ export default function Dashboard() {
       .toLowerCase()
       .includes(query);
   });
+
+  const hasProcessingDocuments = recentDocuments.some(
+    (document) =>
+      !document.isLocalUpload && document.status === "Processing",
+  );
+
+  useEffect(() => {
+    if (!hasProcessingDocuments) return undefined;
+
+    let cancelled = false;
+    let timerId = null;
+    let attempts = 0;
+
+    async function pollStats() {
+      await fetchStats({ silent: true }).catch(() => {});
+      attempts += 1;
+
+      if (!cancelled && attempts < 240) {
+        timerId = window.setTimeout(pollStats, 2500);
+      }
+    }
+
+    timerId = window.setTimeout(pollStats, 1500);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [hasProcessingDocuments, fetchStats]);
 
   function openUploadPicker() {
     if (uploading) return;
@@ -160,11 +262,13 @@ export default function Dashboard() {
       } else {
         console.error("Upload failed:", error);
         showToast(error.message || "Upload failed.");
+        await fetchStats().catch(() => {});
       }
     } finally {
       if (uploadAbortRef.current === controller) {
         uploadAbortRef.current = null;
       }
+
       setUploading(false);
     }
   }
@@ -194,6 +298,12 @@ export default function Dashboard() {
       description: "Build practice quizzes",
       icon: "fact_check",
     },
+    {
+      id: "flashcards",
+      label: "Generate Flashcards",
+      description: "Turn documents into study cards",
+      icon: "style",
+    },
   ];
 
   function runQuickAction(actionId) {
@@ -209,6 +319,9 @@ export default function Dashboard() {
         break;
       case "mcq":
         navigate("/mcqs");
+        break;
+      case "flashcards":
+        navigate("/flashcards");
         break;
       default:
         break;
@@ -231,7 +344,7 @@ export default function Dashboard() {
         onChange={handleFileSelected}
       />
 
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl p-gutter-lg lg:p-page-margin">
+      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl overflow-y-auto p-gutter-lg lg:p-page-margin">
         <section
           aria-labelledby="welcome-heading"
           className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between"
@@ -306,6 +419,7 @@ export default function Dashboard() {
           aria-label="Workspace statistics"
           className="grid grid-cols-1 items-stretch gap-gutter-lg md:grid-cols-3"
         >
+          {/* TOTAL DOCUMENTS */}
           <article className={statCard}>
             <header className="flex items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
@@ -313,10 +427,7 @@ export default function Dashboard() {
               </h2>
 
               <span className={statIcon}>
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  aria-hidden="true"
-                >
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                   description
                 </span>
               </span>
@@ -324,7 +435,8 @@ export default function Dashboard() {
 
             <div className="flex items-baseline justify-between gap-gutter-sm">
               <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                {stats?.total_documents ?? documents.length}
+                {(stats?.total_documents ?? documents.length) +
+                  pendingUploadDocuments.length}
               </p>
 
               <span className="font-label text-label-md text-success">
@@ -333,6 +445,7 @@ export default function Dashboard() {
             </div>
           </article>
 
+          {/* TOTAL QUERIES */}
           <article className={statCard}>
             <header className="flex items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
@@ -340,10 +453,7 @@ export default function Dashboard() {
               </h2>
 
               <span className={statIcon}>
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  aria-hidden="true"
-                >
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                   forum
                 </span>
               </span>
@@ -360,6 +470,7 @@ export default function Dashboard() {
             </div>
           </article>
 
+          {/* STORAGE USED */}
           <article className={statCard}>
             <header className="flex items-center justify-between gap-gutter-sm">
               <h2 className="font-title text-title-sm text-light-on-surface-variant">
@@ -367,41 +478,86 @@ export default function Dashboard() {
               </h2>
 
               <span className={statIcon}>
-                <span
-                  className="material-symbols-outlined text-title-lg"
-                  aria-hidden="true"
-                >
+                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                   cloud_done
                 </span>
               </span>
             </header>
 
-            <div className="flex flex-col gap-gutter-sm">
-              <div className="flex items-baseline justify-between gap-gutter-sm">
-                <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
-                  {stats?.storage_used == null ? "—" : `${stats.storage_used} B`}
-                </p>
-
-                <span className="text-right font-label text-label-md text-light-on-surface-variant">
-                  {stats?.storage_used == null ? "Not tracked yet" : "Used this workspace"}
-                </span>
-              </div>
-
+            {statsLoading ? (
               <div
-                className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
-                role="progressbar"
-                aria-valuenow={0}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={
-                  stats?.storage_used == null
-                    ? "Storage usage not tracked yet"
-                    : "Storage used: 0%"
-                }
+                role="status"
+                aria-live="polite"
+                className="flex flex-col gap-gutter-md animate-pulse"
               >
-                <div className="h-full w-[0%] rounded-full bg-light-primary" />
+                <div className="h-8 w-28 rounded bg-light-surface-container" />
+                <div className="h-1.5 w-full rounded-full bg-light-surface-container" />
+                <div className="h-3 w-36 rounded bg-light-surface-container" />
+                <span className="sr-only">Loading storage usage...</span>
               </div>
-            </div>
+            ) : statsError && stats == null ? (
+              <div
+                role="alert"
+                className="flex flex-col gap-gutter-sm"
+              >
+                <div className="flex items-baseline justify-between gap-gutter-sm">
+                  <p className="font-headline text-headline-lg text-light-on-surface">
+                    Unavailable
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchStats()}
+                    className="inline-flex items-center gap-gutter-xs rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container"
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      refresh
+                    </span>
+                    Retry
+                  </button>
+                </div>
+                <p className="font-body text-body-xs text-light-error">
+                  {statsError}
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-gutter-sm">
+                <div className="flex items-baseline justify-between gap-gutter-sm">
+                  <p className="font-headline text-headline-lg tabular-nums text-light-on-surface">
+                    {formatBytes(storageBytes)}
+                  </p>
+
+                  <span className="text-right font-label text-label-md text-light-on-surface-variant">
+                    {storageBytes == null
+                      ? "Unavailable"
+                      : storageIncomplete
+                        ? "Partial total"
+                        : "Used this workspace"}
+                  </span>
+                </div>
+
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
+                  role="progressbar"
+                  aria-valuenow={storageUsedPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Storage used: ${storageUsedPercent.toFixed(2)}%`}
+                >
+                  <div
+                    className="h-full rounded-full bg-light-primary transition-all duration-700 ease-out"
+                    style={{ width: `${storageUsedPercent}%` }}
+                  />
+                </div>
+
+                <p className="font-body text-body-xs text-light-on-surface-variant">
+                  {storageBytes == null
+                    ? storageIncomplete
+                      ? `${unmeasuredDocuments} document ${unmeasuredDocuments === 1 ? "size" : "sizes"} could not be determined.`
+                      : "Storage information unavailable"
+                    : `${storageUsedPercent.toFixed(2)}% of 5 GB reference allocation`}
+                </p>
+              </div>
+            )}
           </article>
         </section>
 
@@ -440,7 +596,9 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {(documentsLoading || statsLoading) && documents.length === 0 ? (
+            {(documentsLoading || statsLoading) &&
+            documents.length === 0 &&
+            pendingUploadDocuments.length === 0 ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -454,13 +612,12 @@ export default function Dashboard() {
                   Loading your documents...
                 </p>
               </div>
-            ) : showEmptyState || documents.length === 0 ? (
+            ) : showEmptyState ||
+              (documents.length === 0 &&
+                pendingUploadDocuments.length === 0) ? (
               <div className="flex w-full flex-col items-center justify-center gap-gutter-md rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container-low text-light-primary">
-                  <span
-                    className="material-symbols-outlined text-headline-md"
-                    aria-hidden="true"
-                  >
+                  <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
                     cloud_upload
                   </span>
                 </span>
@@ -488,10 +645,7 @@ export default function Dashboard() {
                       aria-hidden="true"
                     />
                   ) : (
-                    <span
-                      className="material-symbols-outlined text-title-lg"
-                      aria-hidden="true"
-                    >
+                    <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
                       upload_file
                     </span>
                   )}
@@ -535,6 +689,7 @@ export default function Dashboard() {
                     {visibleDocuments.map((document) => {
                       const isMenuOpen = openMenuDocId === document.id;
                       const isDeleting = deletingDocId === document.id;
+                      const isLocalUpload = Boolean(document.isLocalUpload);
 
                       return (
                         <tr
@@ -545,18 +700,36 @@ export default function Dashboard() {
                           }`}
                         >
                           <td className="px-gutter-md py-gutter-md text-light-on-surface">
-                            <Link
-                              to={`/workspace/${document.id}`}
-                              className="flex items-center gap-gutter-sm transition-colors duration-state-change hover:text-light-primary"
-                            >
-                              <span className="material-symbols-outlined shrink-0 text-title-lg text-light-primary" aria-hidden="true">
-                                {FILE_ICONS[document.type] ?? "description"}
-                              </span>
+                            <div className="flex flex-col gap-gutter-xs">
+                              {isLocalUpload ? (
+                                <span className="flex items-center gap-gutter-sm">
+                                  <span className="material-symbols-outlined shrink-0 text-title-lg text-light-primary" aria-hidden="true">
+                                    {FILE_ICONS[document.type] ?? "description"}
+                                  </span>
+                                  <span className="font-title text-title-sm">
+                                    {document.name}
+                                  </span>
+                                </span>
+                              ) : (
+                                <Link
+                                  to={`/workspace/${document.id}`}
+                                  className="flex items-center gap-gutter-sm transition-colors duration-state-change hover:text-light-primary"
+                                >
+                                  <span className="material-symbols-outlined shrink-0 text-title-lg text-light-primary" aria-hidden="true">
+                                    {FILE_ICONS[document.type] ?? "description"}
+                                  </span>
 
-                              <span className="font-title text-title-sm">
-                                {document.name}
-                              </span>
-                            </Link>
+                                  <span className="font-title text-title-sm">
+                                    {document.name}
+                                  </span>
+                                </Link>
+                              )}
+                              {isLocalUpload && document.error && (
+                                <span className="font-body text-body-xs text-light-error">
+                                  {document.error}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           <td className="whitespace-nowrap px-gutter-md py-gutter-md tabular-nums text-light-on-surface-variant">
@@ -582,6 +755,21 @@ export default function Dashboard() {
                                 />
                                 Deleting...
                               </span>
+                            ) : isLocalUpload &&
+                              document.status === "Uploading" ? (
+                              <span
+                                role="status"
+                                aria-live="polite"
+                                className="inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface-variant"
+                              >
+                                <span
+                                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+                                  aria-hidden="true"
+                                />
+                                {document.stage === "queued"
+                                  ? "Queued..."
+                                  : "Uploading..."}
+                              </span>
                             ) : (
                               <StatusBadge
                                 variant={getStatusVariant(document.status)}
@@ -591,6 +779,25 @@ export default function Dashboard() {
                           </td>
 
                           <td className="relative whitespace-nowrap px-gutter-md py-gutter-md text-right">
+                            {isLocalUpload ? (
+                              document.status === "Failed" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => dismissUploadTask(document.id)}
+                                  className="inline-flex items-center rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container"
+                                >
+                                  Dismiss
+                                </button>
+                              ) : (
+                                <span
+                                  className="font-body text-body-sm text-light-on-surface-variant"
+                                  aria-label="Upload in progress"
+                                >
+                                  —
+                                </span>
+                              )
+                            ) : (
+                            <>
                             <button
                               type="button"
                               aria-expanded={isMenuOpen}
@@ -662,6 +869,21 @@ export default function Dashboard() {
                                 <button
                                   type="button"
                                   role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuDocId(null);
+                                    navigate(`/flashcards?doc=${document.id}`);
+                                  }}
+                                  className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                                >
+                                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                                    style
+                                  </span>
+                                  Generate Flashcards
+                                </button>
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
                                   disabled={isDeleting}
                                   onClick={async () => {
                                     setOpenMenuDocId(null);
@@ -677,8 +899,10 @@ export default function Dashboard() {
                                     try {
                                       setDeletingDocId(document.id);
                                       showToast(`Deleting ${document.name}...`);
+
                                       await deleteDocument(document.id);
                                       await fetchStats();
+
                                       showToast(`Deleted ${document.name}.`);
                                     } catch (error) {
                                       showToast(
@@ -696,6 +920,8 @@ export default function Dashboard() {
                                   Delete
                                 </button>
                               </div>
+                            )}
+                            </>
                             )}
                           </td>
                         </tr>

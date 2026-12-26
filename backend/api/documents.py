@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     HTTPException,
     UploadFile,
@@ -14,6 +15,10 @@ from pydantic import BaseModel, Field
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
 from services.notifications import create_notification
+from services.storage_usage import (
+    BUCKET_NAME,
+    resolve_document_size,
+)
 
 from rag.loader import load_document
 from rag.chunker import chunk_documents
@@ -23,7 +28,6 @@ from rag.vector_store import store_document_chunks
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
-BUCKET_NAME = "documents"
 MAX_FILE_SIZE = 50 * 1024 * 1024
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md"}
@@ -50,13 +54,32 @@ def get_documents(current_user: dict = Depends(get_current_user)):
     try:
         response = (
             supabase.table("documents")
-            .select("id, filename, file_type, status, created_at")
+            .select(
+                "id, filename, file_type, status, created_at, "
+                "size_bytes, file_path"
+            )
             .eq("user_id", clerk_user_id)
             .order("created_at", desc=True)
             .execute()
         )
 
-        documents = response.data or []
+        rows = response.data or []
+        documents = []
+
+        for row in rows:
+            size_bytes = resolve_document_size(
+                row,
+                clerk_user_id,
+            )
+
+            documents.append({
+                "id": row.get("id"),
+                "filename": row.get("filename"),
+                "file_type": row.get("file_type"),
+                "status": row.get("status"),
+                "created_at": row.get("created_at"),
+                "size_bytes": size_bytes,
+            })
 
         return {
             "success": True,
@@ -73,15 +96,104 @@ def get_documents(current_user: dict = Depends(get_current_user)):
 
 
 # ==============================
+# BACKGROUND DOCUMENT PROCESSING
+# ==============================
+
+def _process_uploaded_document(
+    document_id: str,
+    clerk_user_id: str,
+    filename: str,
+    extension: str,
+    file_bytes: bytes,
+):
+    """Extract, chunk, embed and index an uploaded file in the background."""
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            suffix=extension,
+            delete=True,
+        ) as temporary_file:
+
+            temporary_file.write(file_bytes)
+            temporary_file.flush()
+
+            loaded_documents = load_document(
+                temporary_file.name
+            )
+
+            chunks = chunk_documents(loaded_documents)
+
+            if not chunks:
+                raise ValueError("No readable text found in document.")
+
+            embeddings = embed_documents([
+                chunk.page_content for chunk in chunks
+            ])
+
+            store_document_chunks(
+                document_id=document_id,
+                chunks=chunks,
+                embeddings=embeddings,
+            )
+
+        supabase.table("documents").update({
+            "status": "processed",
+        }).eq("id", document_id).eq(
+            "user_id", clerk_user_id
+        ).execute()
+
+        try:
+            create_notification(
+                user_id=clerk_user_id,
+                title="Document indexed",
+                description=f"'{filename}' is ready to query.",
+                notification_type="success",
+                link=f"/workspace/{document_id}",
+            )
+        except Exception:
+            pass
+
+    except Exception as processing_error:
+        print(
+            "Document processing error:",
+            repr(processing_error),
+        )
+
+        try:
+            # Remove any partially stored chunks before marking the document
+            # as failed, then let the user retry from the document library.
+            supabase.table("document_chunks").delete().eq(
+                "document_id", document_id
+            ).execute()
+
+            supabase.table("documents").update({
+                "status": "failed",
+            }).eq("id", document_id).eq(
+                "user_id", clerk_user_id
+            ).execute()
+
+            create_notification(
+                user_id=clerk_user_id,
+                title="Document processing failed",
+                description=f"'{filename}' could not be indexed. Please try again.",
+                notification_type="error",
+                link="/documents",
+            )
+        except Exception as status_error:
+            print("Document failure status update error:", repr(status_error))
+
+
+# ==============================
 # UPLOAD DOCUMENT
 # ==============================
 
 @router.post("/upload")
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user),
 ):
-    """Upload, store and process a document for the authenticated user."""
+    """Upload and store a document, then process it in the background."""
 
     clerk_user_id = current_user["clerk_user_id"]
 
@@ -120,114 +232,67 @@ async def upload_document(
             file.content_type or "application/octet-stream"
         )
 
-        # Upload original file to private Supabase Storage.
-        supabase.storage.from_(BUCKET_NAME).upload(
-            storage_path,
+        # Upload original file to private Supabase Storage and create its
+        # metadata row. If metadata persistence fails, remove the orphaned
+        # storage object so another upload is not blocked.
+        storage_uploaded = False
+
+        try:
+            supabase.storage.from_(BUCKET_NAME).upload(
+                storage_path,
+                file_bytes,
+                {
+                    "content-type": content_type,
+                    "upsert": "false",
+                },
+            )
+            storage_uploaded = True
+
+            supabase.table("documents").insert({
+                "id": document_id,
+                "user_id": clerk_user_id,
+                "filename": filename,
+                "file_path": storage_path,
+                "file_type": extension.lstrip("."),
+                "status": "processing",
+                "size_bytes": len(file_bytes),
+            }).execute()
+
+        except Exception:
+            if storage_uploaded:
+                try:
+                    supabase.storage.from_(BUCKET_NAME).remove([
+                        storage_path
+                    ])
+                except Exception as cleanup_error:
+                    print(
+                        "Upload rollback storage error:",
+                        repr(cleanup_error),
+                    )
+            raise
+
+        # Return immediately so the UI can show the document as processing.
+        # Extraction, chunking and embedding continue in the background.
+        background_tasks.add_task(
+            _process_uploaded_document,
+            document_id,
+            clerk_user_id,
+            filename,
+            extension,
             file_bytes,
-            {
-                "content-type": content_type,
-                "upsert": "false",
-            },
         )
 
-        # Create document metadata.
-        supabase.table("documents").insert({
-            "id": document_id,
-            "user_id": clerk_user_id,
-            "filename": filename,
-            "file_path": storage_path,
-            "file_type": extension.lstrip("."),
-            "status": "processing",
-        }).execute()
-
-        # Process the file using existing RAG modules.
-        try:
-            with tempfile.NamedTemporaryFile(
-                suffix=extension,
-                delete=True,
-            ) as temporary_file:
-
-                temporary_file.write(file_bytes)
-                temporary_file.flush()
-
-                loaded_documents = load_document(
-                    temporary_file.name
-                )
-
-                chunks = chunk_documents(loaded_documents)
-
-                embeddings = embed_documents([
-                    chunk.page_content for chunk in chunks
-                ])
-
-                total_chunks = store_document_chunks(
-                    document_id=document_id,
-                    chunks=chunks,
-                    embeddings=embeddings,
-                )
-
-            supabase.table("documents").update({
-                "status": "processed",
-            }).eq("id", document_id).eq(
-                "user_id", clerk_user_id
-            ).execute()
-
-            try:
-                create_notification(
-                    user_id=clerk_user_id,
-                    title="Document indexed",
-                    description=f"'{filename}' is ready to query.",
-                    notification_type="success",
-                    link=f"/workspace/{document_id}",
-                )
-            except Exception:
-                pass
-
-            return {
-                "success": True,
-                "message": "Document uploaded and processed successfully.",
-                "document": {
-                    "id": document_id,
-                    "filename": filename,
-                    "file_type": extension.lstrip("."),
-                    "status": "processed",
-                    "size_bytes": len(file_bytes),
-                    "total_chunks": total_chunks,
-                },
-            }
-
-        except Exception as processing_error:
-            print(
-                "Document processing error:",
-                repr(processing_error),
-            )
-
-            supabase.table("documents").update({
-                "status": "failed",
-            }).eq("id", document_id).eq(
-                "user_id", clerk_user_id
-            ).execute()
-
-            try:
-                create_notification(
-                    user_id=clerk_user_id,
-                    title="Document processing failed",
-                    description=f"'{filename}' could not be indexed. Please try again.",
-                    notification_type="error",
-                    link="/documents",
-                )
-            except Exception:
-                pass
-
-            return {
-                "success": False,
-                "message": "Document uploaded but processing failed.",
-                "document": {
-                    "id": document_id,
-                    "filename": filename,
-                    "status": "failed",
-                },
-            }
+        return {
+            "success": True,
+            "message": "Document uploaded. Processing started.",
+            "document": {
+                "id": document_id,
+                "filename": filename,
+                "file_type": extension.lstrip("."),
+                "status": "processing",
+                "size_bytes": len(file_bytes),
+            },
+        }
 
     except HTTPException:
         raise
@@ -457,8 +522,12 @@ def delete_document(
         document = response.data[0]
         storage_path = document.get("file_path")
 
-        # 2. Delete the original file from private Supabase Storage.
-        if storage_path:
+        # 2. Delete the original file from private Supabase Storage only
+        #    when the path belongs to this authenticated user's folder.
+        if (
+            storage_path
+            and storage_path.startswith(f"{clerk_user_id}/")
+        ):
             supabase.storage.from_(BUCKET_NAME).remove([
                 storage_path
             ])

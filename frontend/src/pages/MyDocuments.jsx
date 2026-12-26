@@ -14,9 +14,11 @@ export default function MyDocuments() {
     documents,
     documentsLoading,
     documentsError,
+    pendingUploadDocuments,
     fetchDocuments,
     preferences,
     uploadDocuments,
+    dismissUploadTask,
     renameDocument,
     deleteDocument,
     retryDocument,
@@ -56,8 +58,9 @@ export default function MyDocuments() {
     };
   }, [openMenuDocId]);
 
+  const allDocuments = [...pendingUploadDocuments, ...documents];
   const query = search.trim().toLowerCase();
-  const visibleDocuments = documents.filter((document) => {
+  const visibleDocuments = allDocuments.filter((document) => {
     const matchesQuery =
       !query || `${document.name} ${document.type} ${document.status}`.toLowerCase().includes(query);
     const matchesType = typeFilter === "all" || document.type === typeFilter;
@@ -82,7 +85,11 @@ export default function MyDocuments() {
 
     await uploadDocuments(files, { signal: controller.signal });
 
-    showToast("Documents uploaded and processed successfully.");
+    showToast(
+      files.length === 1
+        ? "Document uploaded. Indexing in progress..."
+        : "Documents uploaded. Indexing in progress...",
+    );
   } catch (error) {
     if (error.name === "AbortError") {
       showToast("Upload cancelled.");
@@ -157,7 +164,7 @@ export default function MyDocuments() {
         onChange={handleFileSelected}
       />
 
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg p-gutter-lg lg:p-page-margin">
+      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-lg lg:p-page-margin">
         <section className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-gutter-xs">
             <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -320,7 +327,7 @@ export default function MyDocuments() {
           </div>
         </section>
 
-        {documentsLoading && documents.length === 0 ? (
+        {documentsLoading && allDocuments.length === 0 ? (
           <div
             role="status"
             aria-live="polite"
@@ -334,7 +341,7 @@ export default function MyDocuments() {
               Loading your documents...
             </p>
           </div>
-        ) : documentsError && documents.length === 0 ? (
+        ) : documentsError && allDocuments.length === 0 ? (
           <div
             role="alert"
             className="flex flex-col items-center justify-center gap-gutter-md rounded-md border border-light-error/40 bg-light-error-container/30 p-gutter-xl text-center"
@@ -367,6 +374,7 @@ export default function MyDocuments() {
           <section ref={menuContainerRef} aria-label="Documents" className={gridClass}>
             {visibleDocuments.map((document) => {
               const isFailed = document.status === "Failed";
+              const isLocalUpload = Boolean(document.isLocalUpload);
               const isMenuOpen = openMenuDocId === document.id;
               const isRenaming = renamingDocId === document.id;
               const isDeleting = deletingDocId === document.id;
@@ -433,9 +441,15 @@ export default function MyDocuments() {
                         <p className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
                           {document.size} · {document.date}
                         </p>
+                        {isLocalUpload && document.uploadError && (
+                          <p className="font-body text-body-xs text-light-error">
+                            {document.uploadError}
+                          </p>
+                        )}
                       </div>
                     </div>
 
+                    {!isLocalUpload && (
                     <button
                       type="button"
                       aria-expanded={isMenuOpen}
@@ -456,6 +470,7 @@ export default function MyDocuments() {
                         more_horiz
                       </span>
                     </button>
+                    )}
 
                     {isMenuOpen && (
                       <div
@@ -533,6 +548,20 @@ export default function MyDocuments() {
                         <button
                           type="button"
                           role="menuitem"
+                          onClick={() => {
+                            setOpenMenuDocId(null);
+                            navigate(`/flashcards?doc=${document.id}`);
+                          }}
+                          className="flex items-center gap-gutter-sm rounded px-gutter-sm py-gutter-xs text-left font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        >
+                          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                            style
+                          </span>
+                          Generate Flashcards
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
                           disabled={isBusy}
                           onClick={async () => {
                             setOpenMenuDocId(null);
@@ -587,15 +616,41 @@ export default function MyDocuments() {
                   {document.status === "Uploading" && (
                     <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant/40 pt-gutter-sm">
                       <div className="flex items-center justify-between gap-gutter-sm">
-                        <StatusBadge variant="neutral" dot={false} label="Uploading" />
-                        <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                          {document.progress}%
+                        <StatusBadge
+                          variant="neutral"
+                          dot={false}
+                          label={
+                            document.uploadStage === "queued"
+                              ? "Queued"
+                              : "Uploading"
+                          }
+                        />
+                        <span className="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant">
+                          <span
+                            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+                            aria-hidden="true"
+                          />
+                          {document.uploadStage === "queued"
+                            ? "Waiting..."
+                            : "Sending file..."}
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container">
+                      <div
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
+                        role="progressbar"
+                        aria-label={`Uploading ${document.name}`}
+                      >
                         <div
-                          className="h-full rounded-full bg-light-primary transition-all duration-300"
-                          style={{ width: `${document.progress}%` }}
+                          className={`h-full rounded-full bg-light-primary transition-all duration-300 ${
+                            document.progress == null
+                              ? "w-1/2 animate-pulse"
+                              : ""
+                          }`}
+                          style={
+                            document.progress == null
+                              ? undefined
+                              : { width: `${document.progress}%` }
+                          }
                         />
                       </div>
                     </div>
@@ -604,27 +659,37 @@ export default function MyDocuments() {
                   {document.status === "Failed" && (
                     <div className="flex items-center justify-between gap-gutter-sm border-t border-light-outline-variant/40 pt-gutter-sm">
                       <StatusBadge variant="error" label="Failed" />
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={async () => {
-                          try {
-                            setReindexingDocId(document.id);
-                            showToast(`Re-indexing ${document.name}...`);
-                            await retryDocument(document.id);
-                            showToast(`${document.name} reindexed successfully.`);
-                          } catch (error) {
-                            showToast(error.message || "Retry failed.");
-                          } finally {
-                            setReindexingDocId(null);
-                          }
-                        }}
-                        className="inline-flex items-center gap-gutter-xs rounded bg-light-surface-container-low px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-variant disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <span className="font-label text-label-md">
-                          {isReindexing ? "Retrying..." : "Retry"}
-                        </span>
-                      </button>
+                      {isLocalUpload ? (
+                        <button
+                          type="button"
+                          onClick={() => dismissUploadTask(document.id)}
+                          className="inline-flex items-center gap-gutter-xs rounded bg-light-surface-container-low px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-variant"
+                        >
+                          <span className="font-label text-label-md">Dismiss</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            try {
+                              setReindexingDocId(document.id);
+                              showToast(`Re-indexing ${document.name}...`);
+                              await retryDocument(document.id);
+                              showToast(`${document.name} reindexed successfully.`);
+                            } catch (error) {
+                              showToast(error.message || "Retry failed.");
+                            } finally {
+                              setReindexingDocId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-gutter-xs rounded bg-light-surface-container-low px-gutter-md py-gutter-xs text-light-on-surface transition-colors duration-state-change hover:bg-light-surface-variant disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <span className="font-label text-label-md">
+                            {isReindexing ? "Retrying..." : "Retry"}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   )}
 

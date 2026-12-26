@@ -360,7 +360,7 @@ export default function Login() {
             {errorMessage && (
               <p
                 role="alert"
-                className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-700"
+                className="rounded border border-light-error/40 bg-light-error-container/30 p-3 text-sm text-light-error"
               >
                 {errorMessage}
               </p>
@@ -459,7 +459,7 @@ export default function Login() {
                 </div>
 
                 {resetError && (
-                  <p role="alert" className="text-sm text-red-600">
+                  <p role="alert" className="text-sm text-light-error">
                     {resetError}
                   </p>
                 )}
@@ -509,7 +509,7 @@ export default function Login() {
                 </div>
 
                 {resetError && (
-                  <p role="alert" className="text-sm text-red-600">
+                  <p role="alert" className="text-sm text-light-error">
                     {resetError}
                   </p>
                 )}
@@ -561,7 +561,7 @@ export default function Login() {
                 </div>
 
                 {resetError && (
-                  <p role="alert" className="text-sm text-red-600">
+                  <p role="alert" className="text-sm text-light-error">
                     {resetError}
                   </p>
                 )}

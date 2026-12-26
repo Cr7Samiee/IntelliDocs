@@ -495,7 +495,7 @@ export default function Signup() {
                 </div>
 
                 {generalError && (
-                  <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
+                  <p role="alert" className="rounded border border-light-error/40 bg-light-error-container/30 p-3 text-sm text-light-error">
                     {generalError}
                   </p>
                 )}
@@ -538,7 +538,7 @@ export default function Signup() {
               </div>
 
               {generalError && (
-                <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
+                <p role="alert" className="rounded border border-light-error/40 bg-light-error-container/30 p-3 text-sm text-light-error">
                   {generalError}
                 </p>
               )}
