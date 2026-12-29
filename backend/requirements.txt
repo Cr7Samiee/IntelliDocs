@@ -1,0 +1,26 @@
+# Web framework / server
+fastapi==0.168.0
+uvicorn==0.56.0
+pydantic==2.14.4
+python-multipart==0.0.37
+
+# Configuration / HTTP / auth / database
+python-dotenv==1.2.4
+httpx==0.28.1
+PyJWT==2.15.1
+supabase==2.34.1
+
+# Document parsing (PDF, DOCX, PPTX) and OCR
+pypdf==7.4.2
+pypdfium2==5.16.1
+python-docx==1.2.0
+python-pptx==1.0.2
+pillow==13.0.0
+rapidocr==3.10.1
+onnxruntime==1.32.0
+
+# RAG: chunking, ONNX embeddings, and Ollama LLM client
+langchain-core==1.9.6
+langchain-text-splitters==1.2.0
+langchain-ollama==1.2.0
+fastembed==0.10.0

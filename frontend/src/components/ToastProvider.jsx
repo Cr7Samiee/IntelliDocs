@@ -21,7 +21,7 @@ export function ToastProvider({ children }) {
       <div
         role="status"
         aria-live="polite"
-        className={`fixed bottom-6 right-6 z-50 flex items-center gap-gutter-sm rounded bg-light-inverse-surface px-gutter-md py-gutter-sm text-light-inverse-on-surface shadow-md transition-opacity duration-200 ${
+        className={`fixed bottom-4 left-4 right-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-gutter-sm rounded bg-light-inverse-surface px-gutter-md py-gutter-sm text-light-inverse-on-surface shadow-md transition-opacity duration-200 sm:bottom-6 sm:left-auto sm:right-6 sm:justify-start ${
           visible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
