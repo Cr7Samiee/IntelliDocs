@@ -3,8 +3,13 @@ from functools import lru_cache
 from fastembed import TextEmbedding
 
 
-MODEL_NAME = "BAAI/bge-base-en-v1.5"
-EMBED_BATCH_SIZE = 32
+# Lightweight 384-dim model that fits comfortably on 512 MB Render instances.
+MODEL_NAME = "BAAI/bge-small-en-v1.5"
+
+# The Supabase schema stores 768-dim vectors, so 384-dim embeddings are
+# zero-padded. Zero padding preserves cosine similarity between vectors.
+EMBEDDING_DIMENSION = 768
+EMBED_BATCH_SIZE = 16
 
 
 @lru_cache(maxsize=1)
@@ -19,6 +24,23 @@ def get_embedding_model() -> TextEmbedding:
     return TextEmbedding(model_name=MODEL_NAME)
 
 
+def _to_stored_embedding(embedding) -> list[float]:
+    """Convert an ONNX embedding to the schema's 768-dim vector."""
+
+    values = embedding.tolist()
+
+    if len(values) > EMBEDDING_DIMENSION:
+        raise ValueError(
+            f"Embedding has {len(values)} dimensions; "
+            f"expected at most {EMBEDDING_DIMENSION}."
+        )
+
+    if len(values) < EMBEDDING_DIMENSION:
+        values.extend([0.0] * (EMBEDDING_DIMENSION - len(values)))
+
+    return values
+
+
 def embed_documents(texts: list[str]) -> list[list[float]]:
     """
     Convert multiple text chunks into embedding vectors.
@@ -31,7 +53,7 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
 
     embeddings = model.embed(texts, batch_size=EMBED_BATCH_SIZE)
 
-    return [embedding.tolist() for embedding in embeddings]
+    return [_to_stored_embedding(embedding) for embedding in embeddings]
 
 
 def embed_query(query: str) -> list[float]:
@@ -46,4 +68,4 @@ def embed_query(query: str) -> list[float]:
 
     embedding = next(iter(model.query_embed(query)))
 
-    return embedding.tolist()
+    return _to_stored_embedding(embedding)

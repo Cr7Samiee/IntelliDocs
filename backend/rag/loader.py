@@ -99,6 +99,7 @@ def load_document(file_path: str | Path) -> list[Document]:
 
     if extension == ".pdf":
         documents = _load_pdf(path, metadata)
+        _get_ocr_engine.cache_clear()
 
     elif extension == ".docx":
         documents = _load_docx(path, metadata)
