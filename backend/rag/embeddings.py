@@ -1,23 +1,22 @@
-
 from functools import lru_cache
 
-from langchain_huggingface import HuggingFaceEmbeddings
+from fastembed import TextEmbedding
 
 
 MODEL_NAME = "BAAI/bge-base-en-v1.5"
+EMBED_BATCH_SIZE = 32
 
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> HuggingFaceEmbeddings:
+def get_embedding_model() -> TextEmbedding:
     """
-    Initialize and return the cached Hugging Face embedding model.
+    Initialize and return the cached lightweight ONNX embedding model.
+
+    Uses fastembed (quantized ONNX on CPU) instead of PyTorch so indexing
+    stays fast and memory usage stays low on CPU-only hosts like Render.
     """
 
-    return HuggingFaceEmbeddings(
-        model_name=MODEL_NAME,
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    return TextEmbedding(model_name=MODEL_NAME)
 
 
 def embed_documents(texts: list[str]) -> list[list[float]]:
@@ -30,9 +29,9 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
 
     model = get_embedding_model()
 
-    embeddings = model.embed_documents(texts)
+    embeddings = model.embed(texts, batch_size=EMBED_BATCH_SIZE)
 
-    return embeddings
+    return [embedding.tolist() for embedding in embeddings]
 
 
 def embed_query(query: str) -> list[float]:
@@ -45,4 +44,6 @@ def embed_query(query: str) -> list[float]:
 
     model = get_embedding_model()
 
-    return model.embed_query(query)
+    embedding = next(iter(model.query_embed(query)))
+
+    return embedding.tolist()

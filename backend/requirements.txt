@@ -1,6 +1,3 @@
-# CPU-only PyTorch: Render has no GPU, so avoid multi-GB CUDA wheels.
---extra-index-url https://download.pytorch.org/whl/cpu
-
 # Web framework / server
 fastapi==0.168.0
 uvicorn==0.56.0
@@ -22,10 +19,8 @@ pillow==13.0.0
 rapidocr==3.10.1
 onnxruntime==1.32.0
 
-# RAG: chunking, embeddings, and Ollama LLM client
+# RAG: chunking, ONNX embeddings, and Ollama LLM client
 langchain-core==1.9.6
 langchain-text-splitters==1.2.0
-langchain-huggingface==1.3.0
 langchain-ollama==1.2.0
-sentence-transformers==6.3.0
-torch==2.16.0+cpu
+fastembed==0.10.0
