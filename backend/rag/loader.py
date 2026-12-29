@@ -1,4 +1,5 @@
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,6 +8,8 @@ from langchain_core.documents import Document
 from pptx import Presentation
 from pypdf import PdfReader
 
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md"}
 
@@ -98,8 +101,18 @@ def load_document(file_path: str | Path) -> list[Document]:
     }
 
     if extension == ".pdf":
-        documents = _load_pdf(path, metadata)
-        _get_ocr_engine.cache_clear()
+        try:
+            documents = _load_pdf(path, metadata)
+        finally:
+            # Release OCR ONNX models before chunking/embedding so the process
+            # never holds both OCR and embedding models in memory at once.
+            clear_ocr_engine = getattr(
+                _get_ocr_engine,
+                "cache_clear",
+                None,
+            )
+            if callable(clear_ocr_engine):
+                clear_ocr_engine()
 
     elif extension == ".docx":
         documents = _load_docx(path, metadata)
@@ -108,11 +121,21 @@ def load_document(file_path: str | Path) -> list[Document]:
         documents = _load_pptx(path, metadata)
 
     else:
-        text = path.read_text(encoding="utf-8-sig").strip()
+        text = _sanitize_text(
+            path.read_text(encoding="utf-8-sig")
+        ).strip()
 
         documents = [
             Document(page_content=text, metadata=metadata)
         ] if text else []
+
+    # Loaders already sanitize and strip content. Filter blank documents
+    # without recreating Document objects for every page.
+    documents = [
+        document
+        for document in documents
+        if document.page_content and document.page_content.strip()
+    ]
 
     if not documents:
         raise ValueError(
@@ -120,24 +143,7 @@ def load_document(file_path: str | Path) -> list[Document]:
             "The file may be empty or unreadable."
         )
 
-    cleaned_documents = []
-    for document in documents:
-        content = _sanitize_text(document.page_content).strip()
-        if content:
-            cleaned_documents.append(
-                Document(
-                    page_content=content,
-                    metadata=document.metadata,
-                )
-            )
-
-    if not cleaned_documents:
-        raise ValueError(
-            "No readable text found in document. "
-            "The file may be empty or unreadable."
-        )
-
-    return cleaned_documents
+    return documents
 
 
 def _load_pdf(path: Path, metadata: dict) -> list[Document]:
@@ -146,11 +152,14 @@ def _load_pdf(path: Path, metadata: dict) -> list[Document]:
 
     for page_number, page in enumerate(reader.pages, start=1):
         try:
-            text = _sanitize_text(page.extract_text() or "")
+            text = _sanitize_text(
+                page.extract_text() or ""
+            ).strip()
         except Exception as extract_error:
-            print(
-                f"PDF text extraction error on page {page_number}:",
-                repr(extract_error),
+            logger.warning(
+                "pdf_text_extraction_failed page=%d error=%r",
+                page_number,
+                extract_error,
             )
             text = ""
 
@@ -158,21 +167,24 @@ def _load_pdf(path: Path, metadata: dict) -> list[Document]:
 
         # Scanned PDFs have no embedded text layer. Fall back to local OCR
         # for those pages while keeping normal PDF extraction fast.
-        if not text.strip():
+        if not text:
             try:
-                ocr_text = _ocr_pdf_page(path, page_number - 1)
+                ocr_text = _sanitize_text(
+                    _ocr_pdf_page(path, page_number - 1)
+                ).strip()
             except Exception as ocr_error:
-                print(
-                    f"PDF OCR error on page {page_number}:",
-                    repr(ocr_error),
+                logger.warning(
+                    "pdf_ocr_failed page=%d error=%r",
+                    page_number,
+                    ocr_error,
                 )
                 ocr_text = ""
 
-            if ocr_text.strip():
+            if ocr_text:
                 text = ocr_text
                 used_ocr = True
 
-        if text.strip():
+        if text:
             page_metadata = {
                 **metadata,
                 "page": page_number,
@@ -183,7 +195,7 @@ def _load_pdf(path: Path, metadata: dict) -> list[Document]:
 
             documents.append(
                 Document(
-                    page_content=text.strip(),
+                    page_content=text,
                     metadata=page_metadata,
                 )
             )
@@ -196,23 +208,27 @@ def _load_docx(path: Path, metadata: dict) -> list[Document]:
     extracted_content = []
 
     for paragraph in docx.paragraphs:
-        if paragraph.text.strip():
-            extracted_content.append(paragraph.text.strip())
+        text = paragraph.text.strip()
+        if text:
+            extracted_content.append(text)
 
     for table in docx.tables:
         for row in table.rows:
-            cells = [
-                cell.text.strip()
-                for cell in row.cells
-                if cell.text.strip()
-            ]
+            cells = []
+
+            for cell in row.cells:
+                cell_text = cell.text.strip()
+                if cell_text:
+                    cells.append(cell_text)
 
             if cells:
                 extracted_content.append(" | ".join(cells))
 
-    text = "\n\n".join(extracted_content)
+    text = _sanitize_text(
+        "\n\n".join(extracted_content)
+    ).strip()
 
-    if not text.strip():
+    if not text:
         return []
 
     return [
@@ -263,7 +279,9 @@ def _load_pptx(path: Path, metadata: dict) -> list[Document]:
             if notes is not None and notes.text.strip():
                 parts.append(notes.text.strip())
 
-        text = "\n\n".join(parts).strip()
+        text = _sanitize_text(
+            "\n\n".join(parts)
+        ).strip()
 
         if text:
             documents.append(

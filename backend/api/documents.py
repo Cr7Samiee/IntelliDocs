@@ -1,3 +1,4 @@
+import logging
 import re
 import tempfile
 from pathlib import Path
@@ -12,6 +13,7 @@ from fastapi import (
     File,
 )
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
@@ -21,11 +23,10 @@ from services.storage_usage import (
     resolve_document_size,
 )
 
-from rag.loader import load_document
-from rag.chunker import chunk_documents
-from rag.embeddings import embed_documents
-from rag.vector_store import store_document_chunks
+from rag.ingestion import process_document
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -88,8 +89,8 @@ def get_documents(current_user: dict = Depends(get_current_user)):
             "documents": documents,
         }
 
-    except Exception as error:
-        print("Document retrieval error:", repr(error))
+    except Exception:
+        logger.exception("document_retrieval_failed")
         raise HTTPException(
             status_code=500,
             detail="Unable to retrieve documents.",
@@ -134,30 +135,17 @@ def _process_uploaded_document(
             temporary_file.write(file_bytes)
             temporary_file.flush()
 
-            loaded_documents = load_document(
-                temporary_file.name
-            )
-
-            chunks = chunk_documents(loaded_documents)
-
-            if not chunks:
-                raise ValueError("No readable text found in document.")
-
-            if not _document_exists(document_id, clerk_user_id):
-                return
-
-            embeddings = embed_documents([
-                chunk.page_content for chunk in chunks
-            ])
-
-            if not _document_exists(document_id, clerk_user_id):
-                return
-
-            store_document_chunks(
+            result = process_document(
+                file_path=temporary_file.name,
                 document_id=document_id,
-                chunks=chunks,
-                embeddings=embeddings,
+                before_store=lambda: _document_exists(
+                    document_id,
+                    clerk_user_id,
+                ),
             )
+
+        if result is None:
+            return
 
         supabase.table("documents").update({
             "status": "processed",
@@ -176,10 +164,11 @@ def _process_uploaded_document(
         except Exception:
             pass
 
-    except Exception as processing_error:
-        print(
-            "Document processing error:",
-            repr(processing_error),
+    except Exception:
+        logger.exception(
+            "document_processing_failed document_id=%s filename=%s",
+            document_id,
+            filename,
         )
 
         try:
@@ -202,8 +191,59 @@ def _process_uploaded_document(
                 notification_type="error",
                 link="/documents",
             )
-        except Exception as status_error:
-            print("Document failure status update error:", repr(status_error))
+        except Exception:
+            logger.exception(
+                "document_failure_status_update_failed document_id=%s",
+                document_id,
+            )
+
+
+def _save_uploaded_document(
+    storage_path: str,
+    file_bytes: bytes,
+    content_type: str,
+    document_id: str,
+    clerk_user_id: str,
+    filename: str,
+    extension: str,
+):
+    """Upload to Storage and create the metadata row without blocking the loop."""
+
+    storage_uploaded = False
+
+    try:
+        supabase.storage.from_(BUCKET_NAME).upload(
+            storage_path,
+            file_bytes,
+            {
+                "content-type": content_type,
+                "upsert": "false",
+            },
+        )
+        storage_uploaded = True
+
+        supabase.table("documents").insert({
+            "id": document_id,
+            "user_id": clerk_user_id,
+            "filename": filename,
+            "file_path": storage_path,
+            "file_type": extension.lstrip("."),
+            "status": "processing",
+            "size_bytes": len(file_bytes),
+        }).execute()
+
+    except Exception:
+        if storage_uploaded:
+            try:
+                supabase.storage.from_(BUCKET_NAME).remove([
+                    storage_path
+                ])
+            except Exception:
+                logger.exception(
+                    "upload_rollback_failed storage_path=%s",
+                    storage_path,
+                )
+        raise
 
 
 # ==============================
@@ -262,42 +302,18 @@ async def upload_document(
 
         # Upload original file to private Supabase Storage and create its
         # metadata row. If metadata persistence fails, remove the orphaned
-        # storage object so another upload is not blocked.
-        storage_uploaded = False
-
-        try:
-            supabase.storage.from_(BUCKET_NAME).upload(
-                storage_path,
-                file_bytes,
-                {
-                    "content-type": content_type,
-                    "upsert": "false",
-                },
-            )
-            storage_uploaded = True
-
-            supabase.table("documents").insert({
-                "id": document_id,
-                "user_id": clerk_user_id,
-                "filename": filename,
-                "file_path": storage_path,
-                "file_type": extension.lstrip("."),
-                "status": "processing",
-                "size_bytes": len(file_bytes),
-            }).execute()
-
-        except Exception:
-            if storage_uploaded:
-                try:
-                    supabase.storage.from_(BUCKET_NAME).remove([
-                        storage_path
-                    ])
-                except Exception as cleanup_error:
-                    print(
-                        "Upload rollback storage error:",
-                        repr(cleanup_error),
-                    )
-            raise
+        # storage object so another upload is not blocked. The synchronous
+        # Supabase client runs in a worker thread so the event loop stays free.
+        await run_in_threadpool(
+            _save_uploaded_document,
+            storage_path,
+            file_bytes,
+            content_type,
+            document_id,
+            clerk_user_id,
+            filename,
+            extension,
+        )
 
         # Return immediately so the UI can show the document as processing.
         # Extraction, chunking and embedding continue in the background.
@@ -325,8 +341,8 @@ async def upload_document(
     except HTTPException:
         raise
 
-    except Exception as error:
-        print("Document upload error:", repr(error))
+    except Exception:
+        logger.exception("document_upload_failed filename=%s", filename)
 
         raise HTTPException(
             status_code=500,
@@ -393,8 +409,11 @@ def get_document_content(
                     file_url = signed.get("signedURL") or signed.get("signedUrl")
                 else:
                     file_url = signed
-            except Exception as url_error:
-                print("Signed URL error:", repr(url_error))
+            except Exception:
+                logger.exception(
+                    "signed_url_failed document_id=%s",
+                    document_id,
+                )
 
         content = "\n\n".join(
             chunk["content"]
@@ -425,8 +444,11 @@ def get_document_content(
     except HTTPException:
         raise
 
-    except Exception as error:
-        print("Document content error:", repr(error))
+    except Exception:
+        logger.exception(
+            "document_content_load_failed document_id=%s",
+            document_id,
+        )
         raise HTTPException(
             status_code=500,
             detail="Unable to load document content.",
@@ -511,8 +533,11 @@ def rename_document(
     except HTTPException:
         raise
 
-    except Exception as error:
-        print("Document rename error:", repr(error))
+    except Exception:
+        logger.exception(
+            "document_rename_failed document_id=%s",
+            document_id,
+        )
 
         raise HTTPException(
             status_code=500,
@@ -584,8 +609,11 @@ def delete_document(
     except HTTPException:
         raise
 
-    except Exception as error:
-        print("Document deletion error:", repr(error))
+    except Exception:
+        logger.exception(
+            "document_delete_failed document_id=%s",
+            document_id,
+        )
 
         raise HTTPException(
             status_code=500,
@@ -643,7 +671,8 @@ def reindex_document(
                 detail="Stored document is empty.",
             )
 
-        # 3. Extract text, create chunks and generate embeddings.
+        # 3. Extract text, create chunks, generate embeddings, then replace
+        # previous chunks with the newly generated ones.
         with tempfile.NamedTemporaryFile(
             suffix=extension,
             delete=True,
@@ -652,34 +681,29 @@ def reindex_document(
             temporary_file.write(file_bytes)
             temporary_file.flush()
 
-            loaded_documents = load_document(
-                temporary_file.name
+            try:
+                result = process_document(
+                    file_path=temporary_file.name,
+                    document_id=document_id,
+                    replace_existing=True,
+                )
+            except ValueError as processing_error:
+                if "No readable text" in str(processing_error):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="No readable text found in document.",
+                    ) from processing_error
+                raise
+
+        if result is None:
+            raise HTTPException(
+                status_code=400,
+                detail="No readable text found in document.",
             )
 
-            chunks = chunk_documents(loaded_documents)
+        total_chunks = result["chunks"]
 
-            if not chunks:
-                raise HTTPException(
-                    status_code=400,
-                    detail="No readable text found in document.",
-                )
-
-            embeddings = embed_documents([
-                chunk.page_content for chunk in chunks
-            ])
-
-        # 4. Replace previous chunks with newly generated chunks.
-        supabase.table("document_chunks").delete().eq(
-            "document_id", document_id
-        ).execute()
-
-        total_chunks = store_document_chunks(
-            document_id=document_id,
-            chunks=chunks,
-            embeddings=embeddings,
-        )
-
-        # 5. Update document status.
+        # 4. Update document status.
         supabase.table("documents").update({
             "status": "processed",
         }).eq(
@@ -702,8 +726,11 @@ def reindex_document(
     except HTTPException:
         raise
 
-    except Exception as error:
-        print("Document reindex error:", repr(error))
+    except Exception:
+        logger.exception(
+            "document_reindex_failed document_id=%s",
+            document_id,
+        )
 
         # Mark processing failure.
         try:
@@ -714,8 +741,11 @@ def reindex_document(
             ).eq(
                 "user_id", clerk_user_id
             ).execute()
-        except Exception as status_error:
-            print("Status update error:", repr(status_error))
+        except Exception:
+            logger.exception(
+                "document_reindex_status_update_failed document_id=%s",
+                document_id,
+            )
 
         raise HTTPException(
             status_code=500,

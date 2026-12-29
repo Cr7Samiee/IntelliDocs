@@ -1,3 +1,4 @@
+import logging
 import os
 from pathlib import Path
 
@@ -22,6 +23,13 @@ from services.storage_usage import resolve_documents_storage
 # Load backend environment variables
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(
+    level=LOG_LEVEL,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logging.getLogger("rag").setLevel(LOG_LEVEL)
 
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
 
