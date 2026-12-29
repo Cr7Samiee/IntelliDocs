@@ -335,9 +335,16 @@ async def generate_flashcard_deck(
                 detail="Unable to save generated flashcards.",
             )
 
+        message = (
+            f"Generated {len(cards)} of {request.count} requested "
+            "flashcards from the available source content."
+            if len(cards) < request.count
+            else "Flashcards generated successfully."
+        )
+
         return {
             "success": True,
-            "message": "Flashcards generated successfully.",
+            "message": message,
             "deck": deck,
             "cards": cards,
         }
