@@ -62,7 +62,7 @@ function SidebarNavGroup({ links, onNavigate }) {
   ));
 }
 
-export default function Sidebar({ open, onNavigate }) {
+export default function Sidebar({ open, onNavigate, onPointerLeave }) {
   const navigate = useNavigate();
   const showToast = useToast();
   const { user, preferences, toggleTheme, signOut } = useWorkspace();
@@ -90,6 +90,7 @@ export default function Sidebar({ open, onNavigate }) {
   return (
     <aside
       id="sidebar"
+      onPointerLeave={onPointerLeave}
       className={`${
         open ? "flex translate-x-0" : "hidden lg:flex"
       } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant bg-light-surface-container-low lg:static lg:z-auto lg:h-full lg:translate-x-0`}

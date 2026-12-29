@@ -12,6 +12,7 @@ from api.ai_models import router as ai_models_router
 from api.summaries import router as summaries_router
 from api.flashcards import router as flashcards_router
 from api.notifications import router as notifications_router
+from api.quizzes import router as quizzes_router
 
 from services.clerk_auth import get_current_user
 from services.supabase_client import supabase
@@ -43,6 +44,7 @@ app.include_router(ai_models_router)
 app.include_router(summaries_router)
 app.include_router(flashcards_router)
 app.include_router(notifications_router)
+app.include_router(quizzes_router)
 
 
 # ==============================

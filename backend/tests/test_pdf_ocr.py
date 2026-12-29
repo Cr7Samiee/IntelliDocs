@@ -122,3 +122,39 @@ def test_ocr_engine_result_text_lines_are_joined(monkeypatch):
     result = loader._ocr_pdf_page(Path("dummy.pdf"), 0)
 
     assert result == "First line\nSecond line"
+
+
+def test_nul_only_or_failing_extract_text_falls_back_to_ocr(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "weird.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.add_blank_page(width=612, height=792)
+    with pdf_path.open("wb") as file_handle:
+        writer.write(file_handle)
+
+    class NulPage:
+        def extract_text(self):
+            return "\x00\x00  "
+
+    class BrokenPage:
+        def extract_text(self):
+            raise RuntimeError("corrupt text stream")
+
+    class FakeReader:
+        def __init__(self, path):
+            self.pages = [NulPage(), BrokenPage()]
+
+    monkeypatch.setattr(loader, "PdfReader", FakeReader)
+    monkeypatch.setattr(
+        loader,
+        "_ocr_pdf_page",
+        lambda path, page_index: f"OCR page {page_index + 1}",
+    )
+
+    documents = loader.load_document(pdf_path)
+
+    assert [doc.page_content for doc in documents] == [
+        "OCR page 1",
+        "OCR page 2",
+    ]
+    assert all(doc.metadata.get("ocr") is True for doc in documents)

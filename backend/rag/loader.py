@@ -52,7 +52,11 @@ def _ocr_pdf_page(path: Path, page_index: int) -> str:
         finally:
             page.close()
 
-    result = _get_ocr_engine()(image)
+    result = _get_ocr_engine()(
+        image.convert("RGB")
+        if getattr(image, "mode", None) and image.mode != "RGB"
+        else image
+    )
     texts = getattr(result, "txts", None)
 
     if texts is None and isinstance(result, dict):
@@ -111,8 +115,8 @@ def load_document(file_path: str | Path) -> list[Document]:
 
     if not documents:
         raise ValueError(
-            "No readable text found. "
-            "The document may be empty or require OCR."
+            "No readable text found in document. "
+            "The file may be empty or unreadable."
         )
 
     cleaned_documents = []
@@ -128,8 +132,8 @@ def load_document(file_path: str | Path) -> list[Document]:
 
     if not cleaned_documents:
         raise ValueError(
-            "No readable text found. "
-            "The document may be empty or require OCR."
+            "No readable text found in document. "
+            "The file may be empty or unreadable."
         )
 
     return cleaned_documents
@@ -140,7 +144,15 @@ def _load_pdf(path: Path, metadata: dict) -> list[Document]:
     documents = []
 
     for page_number, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
+        try:
+            text = _sanitize_text(page.extract_text() or "")
+        except Exception as extract_error:
+            print(
+                f"PDF text extraction error on page {page_number}:",
+                repr(extract_error),
+            )
+            text = ""
+
         used_ocr = False
 
         # Scanned PDFs have no embedded text layer. Fall back to local OCR
