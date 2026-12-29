@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import Select from "../components/Select";
 import StatusBadge from "../components/StatusBadge";
+import UploadProgressModal from "../components/UploadProgressModal";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import { FILE_ICONS } from "../data/documents";
@@ -110,7 +111,7 @@ export default function MyDocuments() {
   }
 
   function handleFileSelected(event) {
-    const files = event.target.files;
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     handleFiles(files);
   }
@@ -162,6 +163,12 @@ export default function MyDocuments() {
         multiple
         className="hidden"
         onChange={handleFileSelected}
+      />
+
+      <UploadProgressModal
+        isOpen={uploading}
+        tasks={pendingUploadDocuments}
+        onCancel={cancelUpload}
       />
 
       <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-lg lg:p-page-margin">
@@ -605,11 +612,24 @@ export default function MyDocuments() {
                   )}
 
                   {document.status === "Processing" && (
-                    <div className="flex items-center justify-between gap-gutter-sm border-t border-light-outline-variant/40 pt-gutter-sm">
-                      <StatusBadge variant="warning" label="Processing" />
-                      <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">
-                        Chunking {document.progress}%
-                      </span>
+                    <div className="flex flex-col gap-gutter-xs border-t border-light-outline-variant/40 pt-gutter-sm">
+                      <div className="flex items-center justify-between gap-gutter-sm">
+                        <StatusBadge variant="warning" label="Processing" />
+                        <span className="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant">
+                          <span
+                            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-light-primary/30 border-t-light-primary"
+                            aria-hidden="true"
+                          />
+                          Chunking &amp; indexing...
+                        </span>
+                      </div>
+                      <div
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container"
+                        role="progressbar"
+                        aria-label={`Chunking ${document.name}`}
+                      >
+                        <div className="h-full w-2/3 animate-pulse rounded-full bg-light-primary" />
+                      </div>
                     </div>
                   )}
 

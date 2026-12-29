@@ -27,8 +27,6 @@ const ALLOWED_MODELS = [
 
 const ALLOWED_MODEL_IDS = ALLOWED_MODELS.map((model) => model.id);
 
-const CARD_COUNT_OPTIONS = [5, 10, 15, 20, 30];
-
 const REVIEW_OPTIONS = [
   {
     value: "again",
@@ -142,7 +140,7 @@ export default function Flashcards() {
       ? userDefaultAiModel
       : DEFAULT_AI_MODEL_ID,
   );
-  const [cardCount, setCardCount] = useState(10);
+  const [cardCount, setCardCount] = useState("10");
 
   const [decks, setDecks] = useState([]);
   const [decksLoading, setDecksLoading] = useState(true);
@@ -344,6 +342,12 @@ export default function Flashcards() {
       return;
     }
 
+    const parsedCount = Number(cardCount);
+    if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 30) {
+      showToast("Please enter a card count between 1 and 30.");
+      return;
+    }
+
     const requestId = ++generationRequestRef.current;
 
     generatingRef.current = true;
@@ -357,7 +361,7 @@ export default function Flashcards() {
     try {
       const result = await generateFlashcards(getAuthToken, {
         documentId: activeDoc.id,
-        count: Number(cardCount),
+        count: parsedCount,
         modelId: selectedModel,
         signal: controller.signal,
       });
@@ -1135,28 +1139,38 @@ export default function Flashcards() {
                   </div>
 
                   <div className="flex flex-col gap-gutter-xs">
-                    <label
-                      htmlFor="flashcard-count-select"
-                      className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant"
-                    >
-                      Number of Cards
-                    </label>
-                    <Select
-                      id="flashcard-count-select"
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="flashcard-count-input"
+                        className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant"
+                      >
+                        Number of Cards
+                      </label>
+                      <span className="font-body text-body-xs text-light-on-surface-variant">
+                        1–30
+                      </span>
+                    </div>
+                    <input
+                      id="flashcard-count-input"
+                      type="number"
+                      min={1}
+                      max={30}
+                      step={1}
                       value={cardCount}
-                      onChange={(event) =>
-                        setCardCount(Number(event.target.value))
-                      }
-                      wrapperClassName="w-full"
-                      className="w-full"
+                      onChange={(event) => setCardCount(event.target.value)}
+                      onBlur={() => {
+                        const parsed = Number.parseInt(cardCount, 10);
+                        if (Number.isNaN(parsed)) {
+                          setCardCount("10");
+                        } else {
+                          setCardCount(
+                            String(Math.min(30, Math.max(1, parsed))),
+                          );
+                        }
+                      }}
                       disabled={isGenerating}
-                    >
-                      {CARD_COUNT_OPTIONS.map((count) => (
-                        <option key={count} value={count}>
-                          {count} Cards
-                        </option>
-                      ))}
-                    </Select>
+                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    />
                   </div>
 
                   <div className="flex flex-col gap-gutter-xs">

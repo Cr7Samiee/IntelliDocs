@@ -1,13 +1,16 @@
 
+from functools import lru_cache
+
 from langchain_huggingface import HuggingFaceEmbeddings
 
 
 MODEL_NAME = "BAAI/bge-base-en-v1.5"
 
 
+@lru_cache(maxsize=1)
 def get_embedding_model() -> HuggingFaceEmbeddings:
     """
-    Initialize and return the Hugging Face embedding model.
+    Initialize and return the cached Hugging Face embedding model.
     """
 
     return HuggingFaceEmbeddings(

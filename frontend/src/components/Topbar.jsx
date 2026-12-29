@@ -15,6 +15,7 @@ export default function Topbar({
   searchValue,
   onSearchChange,
   onMenuClick,
+  onMenuPointerEnter,
 }) {
   const navigate = useNavigate();
   const showToast = useToast();
@@ -63,8 +64,9 @@ export default function Topbar({
         <button
           type="button"
           onClick={onMenuClick}
+          onPointerEnter={onMenuPointerEnter}
           aria-label="Open navigation menu"
-          className="inline-flex h-10 w-10 items-center justify-center rounded border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low lg:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded border border-light-outline-variant/60 bg-light-surface-container-lowest text-light-on-surface-variant transition-colors duration-state-change hover:border-light-primary/40 hover:bg-light-surface-container-high/70 hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary lg:hidden"
         >
           <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
             menu

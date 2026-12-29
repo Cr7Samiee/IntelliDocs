@@ -1,0 +1,985 @@
+{
+  "info": {
+    "name": "IntelliDocs API Tests",
+    "description": "Postman collection for testing the IntelliDocs FastAPI backend. Includes health checks, document upload, RAG chat, flashcards, summaries, quizzes, AI models, and notifications.\n\nSetup: Create a Postman Environment with these variables:\n- BASE_URL: http://localhost:8000\n- CLERK_TOKEN: (your Clerk JWT token, needed for authenticated endpoints)\n- DOCUMENT_ID: (set after uploading a document)\n- CONVERSATION_ID: (set after creating a conversation)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health & Public",
+      "item": [
+        {
+          "name": "GET Home",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/",
+            "description": "Welcome endpoint — verifies the API is running."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Body has project name\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.project).to.eql(\"IntelliDocs\");",
+                  "});",
+                  "pm.test(\"Body has version\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.version).to.eql(\"1.0.0\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Health",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Status is healthy\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.status).to.eql(\"healthy\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Supabase Health",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/supabase-health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Database connected\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.status).to.eql(\"connected\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET About",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/about"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Architecture is RAG\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.architecture).to.eql(\"Retrieval-Augmented Generation (RAG)\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Authentication (Clerk)",
+      "item": [
+        {
+          "name": "GET /auth/me (no token - expect 403)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rejects without token (401/403)\", function () {",
+                  "    pm.response.to.not.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /auth/me (with token)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/auth/me",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}",
+                "description": "Clerk JWT token"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns authenticated user\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.status).to.eql(\"authenticated\");",
+                  "    pm.expect(data.user_id).to.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/sync",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/auth/sync",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ],
+            "body": {}
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"User synced successfully\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.status).to.eql(\"success\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Documents",
+      "item": [
+        {
+          "name": "POST /documents/upload",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/documents/upload",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Upload a PDF, DOCX, PPTX, TXT, or MD file. Select a file in the file input before sending."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns document id\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.document.id).to.not.be.empty;",
+                  "    pm.expect(data.document.status).to.eql(\"processing\");",
+                  "    pm.environment.set(\"DOCUMENT_ID\", data.document.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /documents (list)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/documents",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns documents array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.documents).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /documents/{id}/content",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/documents/{{DOCUMENT_ID}}/content",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns document content\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.document.id).to.eql(pm.environment.get(\"DOCUMENT_ID\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /documents/{id} (rename)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{BASE_URL}}/documents/{{DOCUMENT_ID}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({ filename: "renamed-document.pdf" })
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Document renamed\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.document.new_filename).to.eql(\"renamed-document.pdf\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /documents/{id}/reindex",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/documents/{{DOCUMENT_ID}}/reindex",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ],
+            "body": {}
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Document reindexed\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.document.status).to.eql(\"processed\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /documents/{id}",
+          "request": {
+            "method": "DELETE",
+            "url": "{{BASE_URL}}/documents/{{DOCUMENT_ID}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Document deleted\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. AI Chat (RAG)",
+      "item": [
+        {
+          "name": "POST /chat/conversations",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/chat/conversations",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({ title: "Test Conversation" })
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Conversation created\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.conversation.id).to.not.be.empty;",
+                  "    pm.environment.set(\"CONVERSATION_ID\", data.conversation.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /chat/conversations/{id}/messages",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/chat/conversations/{{CONVERSATION_ID}}/messages",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({
+                question: "What is this document about?",
+                document_id: "{{DOCUMENT_ID}}",
+                match_count: 5
+              })
+            },
+            "description": "Ask a question about your uploaded document. Requires DOCUMENT_ID to be set."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Answer generated\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.assistant_message.content).to.not.be.empty;",
+                  "    pm.expect(data.user_message.content).to.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /chat/conversations/{id}",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/chat/conversations/{{CONVERSATION_ID}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns messages\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.messages).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /chat/conversations (list)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/chat/conversations",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns conversations array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.conversations).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /chat/conversations/{id}",
+          "request": {
+            "method": "DELETE",
+            "url": "{{BASE_URL}}/chat/conversations/{{CONVERSATION_ID}}",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Conversation deleted\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Flashcards",
+      "item": [
+        {
+          "name": "POST /flashcards/generate",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/flashcards/generate",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({
+                document_id: "{{DOCUMENT_ID}}",
+                count: 5,
+                model_id: null
+              })
+            },
+            "description": "Generate flashcards from an uploaded document."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Flashcards generated\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.deck.id).to.not.be.empty;",
+                  "    pm.expect(data.cards).to.be.an(\"array\");",
+                  "    pm.expect(data.cards.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /flashcards (list decks)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/flashcards",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns decks array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.decks).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Summaries",
+      "item": [
+        {
+          "name": "POST /summaries/generate",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/summaries/generate",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({
+                document_id: "{{DOCUMENT_ID}}",
+                format: "executive",
+                model_id: null
+              })
+            },
+            "description": "Generate a summary of an uploaded document. Format: executive, bullets, or detailed."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Summary generated\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.summary.content).to.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /summaries (list)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/summaries",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns summaries array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.summaries).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Quizzes",
+      "item": [
+        {
+          "name": "POST /quizzes/generate",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/quizzes/generate",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({
+                document_id: "{{DOCUMENT_ID}}",
+                count: 5,
+                difficulty: "all",
+                model_id: null
+              })
+            },
+            "description": "Generate quiz questions from an uploaded document."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Quiz generated\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.quiz.id).to.not.be.empty;",
+                  "    pm.expect(data.questions).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /quizzes (list)",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/quizzes",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns quizzes array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "    pm.expect(data.quizzes).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. AI Models",
+      "item": [
+        {
+          "name": "GET /ai/models",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/ai/models",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns models array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.models).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /ai/preferences (set default model)",
+          "request": {
+            "method": "POST",
+            "url": "{{BASE_URL}}/ai/preferences",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": JSON.stringify({ default_model: "qwen3:4b" })
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Preference saved\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.success).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "9. Notifications",
+      "item": [
+        {
+          "name": "GET /notifications",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/notifications",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns notifications array\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10. Dashboard",
+      "item": [
+        {
+          "name": "GET /dashboard/stats",
+          "request": {
+            "method": "GET",
+            "url": "{{BASE_URL}}/dashboard/stats",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{CLERK_TOKEN}}"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns dashboard stats\", function () {",
+                  "    var data = pm.response.json();",
+                  "    pm.expect(data.total_documents).to.be.a(\"number\");",
+                  "    pm.expect(data.storage_used).to.be.a(\"number\");",
+                  "    pm.expect(data.recent_documents).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

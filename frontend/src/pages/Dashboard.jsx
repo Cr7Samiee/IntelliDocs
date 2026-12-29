@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth, useUser } from "@clerk/react";
 import AppLayout from "../components/AppLayout";
 import StatusBadge from "../components/StatusBadge";
+import UploadProgressModal from "../components/UploadProgressModal";
 import { useToast } from "../components/useToast";
 import { useWorkspace } from "../context/useWorkspace";
 import {
@@ -342,6 +343,12 @@ export default function Dashboard() {
         multiple
         className="hidden"
         onChange={handleFileSelected}
+      />
+
+      <UploadProgressModal
+        isOpen={uploading}
+        tasks={pendingUploadDocuments}
+        onCancel={cancelUpload}
       />
 
       <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl overflow-y-auto p-gutter-lg lg:p-page-margin">
@@ -769,6 +776,18 @@ export default function Dashboard() {
                                 {document.stage === "queued"
                                   ? "Queued..."
                                   : "Uploading..."}
+                              </span>
+                            ) : document.status === "Processing" ? (
+                              <span
+                                role="status"
+                                aria-live="polite"
+                                className="inline-flex items-center gap-gutter-xs rounded-full bg-warning-container px-gutter-sm py-gutter-xs font-label text-label-md text-on-warning-container"
+                              >
+                                <span
+                                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-warning/30 border-t-warning"
+                                  aria-hidden="true"
+                                />
+                                Chunking...
                               </span>
                             ) : (
                               <StatusBadge

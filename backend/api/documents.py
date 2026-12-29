@@ -1,3 +1,4 @@
+import re
 import tempfile
 from pathlib import Path
 from uuid import uuid4
@@ -99,6 +100,19 @@ def get_documents(current_user: dict = Depends(get_current_user)):
 # BACKGROUND DOCUMENT PROCESSING
 # ==============================
 
+def _document_exists(document_id: str, clerk_user_id: str) -> bool:
+    """Return True if the document row still exists for this user."""
+    response = (
+        supabase.table("documents")
+        .select("id")
+        .eq("id", document_id)
+        .eq("user_id", clerk_user_id)
+        .limit(1)
+        .execute()
+    )
+    return bool(response.data)
+
+
 def _process_uploaded_document(
     document_id: str,
     clerk_user_id: str,
@@ -109,6 +123,9 @@ def _process_uploaded_document(
     """Extract, chunk, embed and index an uploaded file in the background."""
 
     try:
+        if not _document_exists(document_id, clerk_user_id):
+            return
+
         with tempfile.NamedTemporaryFile(
             suffix=extension,
             delete=True,
@@ -126,9 +143,15 @@ def _process_uploaded_document(
             if not chunks:
                 raise ValueError("No readable text found in document.")
 
+            if not _document_exists(document_id, clerk_user_id):
+                return
+
             embeddings = embed_documents([
                 chunk.page_content for chunk in chunks
             ])
+
+            if not _document_exists(document_id, clerk_user_id):
+                return
 
             store_document_chunks(
                 document_id=document_id,
@@ -223,9 +246,14 @@ async def upload_document(
 
         document_id = str(uuid4())
 
-        # Each user's files are stored in a separate folder.
+        # Each user's files are stored in a separate folder. Sanitize the
+        # storage key so special or non-ASCII characters do not fail upload.
+        safe_storage_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename).strip("._")
+        if not safe_storage_name:
+            safe_storage_name = f"document{extension}"
+
         storage_path = (
-            f"{clerk_user_id}/{document_id}/{filename}"
+            f"{clerk_user_id}/{document_id}/{safe_storage_name}"
         )
 
         content_type = (
