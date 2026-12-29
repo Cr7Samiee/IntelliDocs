@@ -306,13 +306,13 @@ export default function DocumentWorkspace() {
                 className="min-h-[70vh] w-full flex-1 bg-light-surface-container-lowest"
               />
             ) : (
-              <div className="flex-1 overflow-auto p-gutter-lg">
+              <div className="flex-1 overflow-auto p-gutter-md sm:p-gutter-lg">
                 <article
                   style={{
                     transform: `scale(${currentZoom / 100})`,
                     transformOrigin: "top center",
                   }}
-                  className="mx-auto flex h-fit w-full max-w-3xl flex-col gap-gutter-md rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-sm transition-transform duration-150"
+                  className="mx-auto flex h-fit w-full max-w-3xl flex-col gap-gutter-md rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm transition-transform duration-150 sm:p-gutter-xl"
                 >
                   <div className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-sm">
                     <span className="truncate font-mono text-mono-sm text-light-on-surface-variant">
@@ -457,7 +457,7 @@ export default function DocumentWorkspace() {
                     onChange={(event) => setQuestion(event.target.value)}
                     aria-label="Ask a question about this document"
                     placeholder="Ask a question about this document..."
-                    className="flex-1 rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    className="min-w-0 flex-1 rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-md py-gutter-sm text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary"
                   />
                   <button
                     type="submit"

@@ -93,19 +93,32 @@ export default function Sidebar({ open, onNavigate, onPointerLeave }) {
       onPointerLeave={onPointerLeave}
       className={`${
         open ? "flex translate-x-0" : "hidden lg:flex"
-      } fixed inset-y-0 left-0 z-40 w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant bg-light-surface-container-low lg:static lg:z-auto lg:h-full lg:translate-x-0`}
+      } fixed inset-y-0 left-0 z-40 w-60 max-w-[85vw] shrink-0 flex-col justify-between overflow-y-auto border-r border-light-outline-variant bg-light-surface-container-low lg:static lg:z-auto lg:h-full lg:max-w-none lg:translate-x-0`}
     >
       <div>
-        <NavLink
-          to="/dashboard"
-          onClick={onNavigate}
-          className="flex h-16 items-center gap-gutter-sm border-b border-light-outline-variant px-gutter-lg"
-        >
-          <BrandMark />
-          <span className="font-headline text-headline-sm tracking-tight text-light-on-surface">
-            IntelliDocs
-          </span>
-        </NavLink>
+        <div className="flex h-16 items-center justify-between gap-gutter-sm border-b border-light-outline-variant px-gutter-lg">
+          <NavLink
+            to="/dashboard"
+            onClick={onNavigate}
+            className="flex min-w-0 items-center gap-gutter-sm"
+          >
+            <BrandMark />
+            <span className="truncate font-headline text-headline-sm tracking-tight text-light-on-surface">
+              IntelliDocs
+            </span>
+          </NavLink>
+
+          <button
+            type="button"
+            onClick={onNavigate}
+            aria-label="Close navigation menu"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary lg:hidden"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              close
+            </span>
+          </button>
+        </div>
 
         <nav aria-label="Main navigation" className="flex flex-col gap-gutter-lg p-gutter-md">
           <div className="flex flex-col gap-gutter-xs">

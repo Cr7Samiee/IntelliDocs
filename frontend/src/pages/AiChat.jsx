@@ -1217,7 +1217,7 @@ export default function AiChat() {
       searchValue={search}
       onSearchChange={setSearch}
     >
-      <main className="scrollbar-subtle grid min-h-0 flex-1 grid-cols-1 gap-gutter-lg overflow-y-auto p-gutter-md lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:p-gutter-lg">
+      <main className="scrollbar-subtle grid min-h-0 flex-1 grid-cols-1 gap-gutter-md overflow-y-auto p-gutter-md lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:gap-gutter-lg lg:p-gutter-lg">
         <aside
           aria-label="Conversation history"
           className="flex max-h-72 min-h-0 flex-col gap-gutter-md overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md shadow-sm lg:col-span-4 lg:max-h-none"
@@ -1275,9 +1275,9 @@ export default function AiChat() {
 
         <section
           aria-label="Active conversation"
-          className="flex min-h-[480px] min-h-0 flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm lg:col-span-8 lg:min-h-0"
+          className="flex min-h-[65vh] flex-col overflow-hidden rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm sm:min-h-[480px] lg:col-span-8 lg:min-h-0"
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-lg py-gutter-sm">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/60 bg-light-surface-container-low/60 px-gutter-md py-gutter-sm sm:gap-gutter-md sm:px-gutter-lg">
             <div className="flex min-w-0 items-center gap-gutter-sm">
               <span className="material-symbols-outlined text-title-lg text-light-primary">
                 chat_spark
@@ -1335,6 +1335,7 @@ export default function AiChat() {
                 onChange={(event) =>
                   setDocumentContext(event.target.value)
                 }
+                wrapperClassName="min-w-0 max-w-full"
                 className="max-w-[260px]"
               >
                 <option value="all">
@@ -1350,7 +1351,7 @@ export default function AiChat() {
             </div>
           </div>
 
-          <div className="scrollbar-subtle flex min-h-0 flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-lg">
+          <div className="scrollbar-subtle flex min-h-0 flex-1 flex-col gap-gutter-md overflow-y-auto p-gutter-md sm:gap-gutter-lg sm:p-gutter-lg">
             {aiModelAlert && (
               <div
                 role="alert"
@@ -1671,7 +1672,7 @@ export default function AiChat() {
             <div ref={messagesEndRef} />
           </div>
 
-          <div className="flex shrink-0 flex-col gap-gutter-md border-t border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg">
+          <div className="flex shrink-0 flex-col gap-gutter-sm border-t border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-md sm:gap-gutter-md sm:p-gutter-lg">
             <div className="flex flex-wrap gap-gutter-xs">
               {[
                 "Summarize this document",
@@ -1694,9 +1695,9 @@ export default function AiChat() {
 
             <form
               onSubmit={sendChat}
-              className="flex items-center gap-gutter-sm"
+              className="flex flex-col gap-gutter-sm sm:flex-row sm:items-center"
             >
-              <div className="relative flex min-w-0 flex-1 items-center">
+              <div className="flex min-w-0 flex-col gap-gutter-xs sm:relative sm:flex-1 sm:flex-row sm:items-center sm:gap-0">
                 <input
                   ref={inputRef}
                   type="text"
@@ -1711,10 +1712,10 @@ export default function AiChat() {
                       ? "Listening... speak now"
                       : "Ask IntelliDocs anything about your selected documents..."
                   }
-                  className="w-full min-w-0 rounded border border-light-outline-variant/60 bg-light-surface-container-low py-gutter-sm pl-gutter-md pr-[190px] text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none"
+                  className="w-full min-w-0 rounded border border-light-outline-variant/60 bg-light-surface-container-low py-gutter-sm pl-gutter-md pr-4 text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none sm:pr-[190px]"
                 />
 
-                <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center">
+                <div className="relative flex items-center justify-end sm:absolute sm:right-2 sm:top-1/2 sm:-translate-y-1/2">
                   <select
                     id="model-selector"
                     aria-label="AI model"
@@ -1738,7 +1739,7 @@ export default function AiChat() {
                       aiModelsLoading ||
                       aiModels.length === 0
                     }
-                    className="w-[178px] cursor-pointer appearance-none truncate rounded-full border-0 bg-transparent py-1 pl-2 pr-6 font-label text-label-sm text-light-on-surface-variant outline-none transition-colors duration-state-change hover:text-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="w-full cursor-pointer appearance-none truncate rounded-full border-0 bg-transparent py-1 pl-2 pr-6 font-label text-label-sm text-light-on-surface-variant outline-none transition-colors duration-state-change hover:text-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/25 disabled:cursor-not-allowed disabled:opacity-60 sm:w-[178px]"
                   >
                     {aiModels.length === 0 && (
                       <option value={selectedModel}>
@@ -1770,60 +1771,62 @@ export default function AiChat() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={toggleListening}
-                disabled={sending}
-                aria-label={
-                  isListening ? "Stop voice input" : "Start voice input"
-                }
-                aria-pressed={isListening}
-                title={isListening ? "Stop voice input" : "Voice input"}
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isListening
-                    ? "animate-pulse border-light-error bg-light-error-container text-light-error"
-                    : "border-light-outline-variant/60 bg-light-surface-container-low text-light-on-surface-variant hover:border-light-primary hover:text-light-primary"
-                }`}
-              >
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-                  {isListening ? "stop_circle" : "mic"}
-                </span>
-              </button>
-
-              {sending && currentTask ? (
+              <div className="flex shrink-0 items-center justify-end gap-gutter-sm sm:justify-start">
                 <button
                   type="button"
-                  onClick={() => cancelChatTask(currentTask.taskId)}
-                  aria-label="Cancel AI response"
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-gutter-xs rounded border border-light-error/50 bg-light-error-container px-gutter-md py-gutter-sm text-light-error transition-colors duration-state-change hover:bg-light-error-container/70"
-                >
-                  <span className="font-label text-label-lg">
-                    Cancel
-                  </span>
-
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                    close
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={
-                    sending ||
-                    !input.trim() ||
-                    !selectedModelAvailable
+                  onClick={toggleListening}
+                  disabled={sending}
+                  aria-label={
+                    isListening ? "Stop voice input" : "Start voice input"
                   }
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-gutter-xs rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-pressed={isListening}
+                  title={isListening ? "Stop voice input" : "Voice input"}
+                  className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded border transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
+                    isListening
+                      ? "animate-pulse border-light-error bg-light-error-container text-light-error"
+                      : "border-light-outline-variant/60 bg-light-surface-container-low text-light-on-surface-variant hover:border-light-primary hover:text-light-primary"
+                  }`}
                 >
-                  <span className="font-label text-label-lg">
-                    Send
-                  </span>
-
-                  <span className="material-symbols-outlined text-title-md">
-                    send
+                  <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                    {isListening ? "stop_circle" : "mic"}
                   </span>
                 </button>
-              )}
+
+                {sending && currentTask ? (
+                  <button
+                    type="button"
+                    onClick={() => cancelChatTask(currentTask.taskId)}
+                    aria-label="Cancel AI response"
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-gutter-xs rounded border border-light-error/50 bg-light-error-container px-gutter-md py-gutter-sm text-light-error transition-colors duration-state-change hover:bg-light-error-container/70"
+                  >
+                    <span className="font-label text-label-lg">
+                      Cancel
+                    </span>
+
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={
+                      sending ||
+                      !input.trim() ||
+                      !selectedModelAvailable
+                    }
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-gutter-xs rounded bg-light-primary px-gutter-md py-gutter-sm text-light-on-primary transition-colors duration-state-change hover:bg-light-primary-container disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span className="font-label text-label-lg">
+                      Send
+                    </span>
+
+                    <span className="material-symbols-outlined text-title-md">
+                      send
+                    </span>
+                  </button>
+                )}
+              </div>
             </form>
           </div>
         </section>

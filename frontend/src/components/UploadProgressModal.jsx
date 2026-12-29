@@ -34,7 +34,7 @@ export default function UploadProgressModal({
       aria-labelledby="upload-progress-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-gutter-md backdrop-blur-[1px]"
     >
-      <div className="relative flex w-full max-w-md flex-col gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-xl">
+      <div className="relative flex w-full max-w-md flex-col gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-xl sm:p-gutter-xl">
         <button
           type="button"
           onClick={onCancel}

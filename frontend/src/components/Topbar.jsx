@@ -59,8 +59,8 @@ export default function Topbar({
   }, [openMenu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-md border-b border-light-outline-variant bg-light-surface-container-low px-gutter-lg lg:px-page-margin">
-      <div className="flex min-w-0 flex-1 items-center gap-gutter-lg">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-gutter-sm border-b border-light-outline-variant bg-light-surface-container-low px-gutter-md sm:gap-gutter-md sm:px-gutter-lg lg:px-page-margin">
+      <div className="flex min-w-0 flex-1 items-center gap-gutter-sm sm:gap-gutter-lg">
         <button
           type="button"
           onClick={onMenuClick}
@@ -97,12 +97,12 @@ export default function Topbar({
               placeholder={searchPlaceholder}
               value={searchValue}
               onChange={(event) => onSearchChange?.(event.target.value)}
-              className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low py-gutter-sm pl-10 pr-10 text-body-md text-light-on-surface transition-colors duration-state-change placeholder:text-light-on-surface-variant focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary"
+              className="w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low py-gutter-sm pl-10 pr-4 text-body-md text-light-on-surface transition-colors duration-state-change placeholder:text-light-on-surface-variant focus:border-light-primary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-light-primary sm:pr-10"
             />
             <button
               type="submit"
               aria-label="Submit search"
-              className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-sm text-light-on-surface-variant hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              className="absolute right-2 hidden h-7 w-7 items-center justify-center rounded-sm text-light-on-surface-variant hover:text-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary sm:inline-flex"
             >
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                 arrow_forward
@@ -112,7 +112,7 @@ export default function Topbar({
         )}
       </div>
 
-      <div ref={rightActionsRef} className="relative flex shrink-0 items-center gap-gutter-md">
+      <div ref={rightActionsRef} className="relative flex shrink-0 items-center gap-gutter-sm sm:gap-gutter-md">
         {isAiThinking && (
           <button
             type="button"
@@ -153,7 +153,7 @@ export default function Topbar({
           <div
             role="dialog"
             aria-label="Notifications"
-            className="absolute right-0 top-12 z-30 flex w-80 flex-col rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-lg sm:w-96"
+            className="absolute right-0 top-12 z-30 flex w-72 max-w-[calc(100vw-2rem)] flex-col rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-lg sm:w-96"
           >
             <div className="flex items-center justify-between border-b border-light-outline-variant/40 px-gutter-md py-gutter-sm">
               <span className="font-title text-title-sm text-light-on-surface">
@@ -226,7 +226,7 @@ export default function Topbar({
           </div>
         )}
 
-        <div className="h-6 w-px bg-light-outline-variant/60" aria-hidden="true" />
+        <div className="hidden h-6 w-px bg-light-outline-variant/60 sm:block" aria-hidden="true" />
 
         <button
           type="button"
@@ -255,7 +255,7 @@ export default function Topbar({
         {openMenu === "account" && (
           <div
             role="menu"
-            className="absolute right-0 top-12 z-30 flex w-60 flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs shadow-lg"
+            className="absolute right-0 top-12 z-30 flex w-60 max-w-[calc(100vw-2rem)] flex-col gap-gutter-xs rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xs shadow-lg"
           >
             <div className="border-b border-light-outline-variant/40 px-gutter-sm py-gutter-xs">
               <p className="truncate font-title text-title-sm text-light-on-surface">{user.name}</p>

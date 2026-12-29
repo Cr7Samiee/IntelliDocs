@@ -229,7 +229,7 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-light-surface p-gutter-lg">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-light-surface p-gutter-md sm:p-gutter-lg">
       <main className="flex w-full max-w-[420px] flex-col gap-gutter-lg">
         <div className="flex flex-col items-center gap-gutter-sm text-center">
           <BrandMark large />
@@ -240,7 +240,7 @@ export default function Login() {
 
         <section
           aria-labelledby="signin-heading"
-          className="flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-sm"
+          className="flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm sm:p-gutter-xl"
         >
           <header className="flex flex-col gap-gutter-xs text-center">
             <h1
@@ -397,7 +397,7 @@ export default function Login() {
           aria-labelledby="reset-password-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-gutter-md"
         >
-          <div className="flex w-full max-w-md flex-col gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-xl">
+          <div className="flex w-full max-w-md flex-col gap-gutter-md rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-xl sm:p-gutter-xl">
             <div className="flex items-start justify-between gap-gutter-sm">
               <div>
                 <h2

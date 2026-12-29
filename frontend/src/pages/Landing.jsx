@@ -85,7 +85,7 @@ export default function Landing() {
     <div className="min-h-[1024px] flex flex-col bg-light-surface transition-colors duration-500">
       {/* Top Site Navigation */}
       <header className="sticky top-0 z-20 h-16 bg-light-surface-container-lowest border-b border-light-outline-variant/60 backdrop-blur-sm transition-colors duration-500">
-        <div className="max-w-[1200px] h-full mx-auto px-gutter-lg lg:px-page-margin flex items-center justify-between gap-gutter-md">
+        <div className="max-w-[1200px] h-full mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin flex items-center justify-between gap-gutter-sm sm:gap-gutter-md">
           <Link to="/" className="flex items-center gap-gutter-sm shrink-0 group">
             <div className="w-8 h-8 rounded bg-light-primary flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-300" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -95,7 +95,7 @@ export default function Landing() {
                 <path d="M17.5 14L18.3 15.7L20 16.5L18.3 17.3L17.5 19L16.7 17.3L15 16.5L16.7 15.7L17.5 14Z" fill="#DAD7FF"></path>
               </svg>
             </div>
-            <span className="font-headline text-headline-sm text-light-on-surface tracking-tight">
+            <span className="font-headline text-title-md sm:text-headline-sm text-light-on-surface tracking-tight">
               IntelliDocs
             </span>
           </Link>
@@ -141,10 +141,10 @@ export default function Landing() {
             </Link>
             <Link
               to="/signup"
-              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container hover:-translate-y-[1px] hover:shadow-md transition-all duration-300"
+              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-sm sm:px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container hover:-translate-y-[1px] hover:shadow-md transition-all duration-300"
             >
               <span className="font-label text-label-lg">Get Started</span>
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              <span className="material-symbols-outlined hidden sm:inline text-title-md" aria-hidden="true">
                 arrow_forward
               </span>
             </Link>
@@ -154,7 +154,7 @@ export default function Landing() {
 
       <main className="flex-1">
         {/* Hero Section */}
-        <section aria-labelledby="hero-heading" className="max-w-[1200px] mx-auto px-gutter-lg lg:px-page-margin py-gutter-xl lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+        <section aria-labelledby="hero-heading" className="max-w-[1200px] mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin py-gutter-lg sm:py-gutter-xl lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg sm:gap-gutter-xl items-center">
           <div className={`lg:col-span-6 flex flex-col gap-gutter-lg ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"} transition-all duration-700 ease-out`}>
             <div className="flex flex-col gap-gutter-md">
               <span className="self-start inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant/60 text-light-primary">
@@ -258,8 +258,8 @@ export default function Landing() {
         </section>
 
         {/* Features Section */}
-        <section id="features" ref={featuresRef} aria-labelledby="features-heading" className="border-t border-light-outline-variant/50 bg-light-surface-container-lowest py-gutter-xl lg:py-20">
-          <div className="max-w-[1200px] mx-auto px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-xl">
+        <section id="features" ref={featuresRef} aria-labelledby="features-heading" className="border-t border-light-outline-variant/50 bg-light-surface-container-lowest py-gutter-lg sm:py-gutter-xl lg:py-20">
+          <div className="max-w-[1200px] mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-xl">
             <div className={`flex flex-col gap-gutter-xs max-w-xl ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"} transition-all duration-600 ease-out`}>
               <h2 id="features-heading" className="font-headline text-headline-lg text-light-on-surface">
                 Built for deep document work
@@ -299,8 +299,8 @@ export default function Landing() {
         </section>
 
         {/* How It Works Section */}
-        <section id="workflow" ref={workflowRef} aria-labelledby="workflow-heading" className="border-t border-light-outline-variant/50 py-gutter-xl lg:py-20">
-          <div className="max-w-[1200px] mx-auto px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-xl">
+        <section id="workflow" ref={workflowRef} aria-labelledby="workflow-heading" className="border-t border-light-outline-variant/50 py-gutter-lg sm:py-gutter-xl lg:py-20">
+          <div className="max-w-[1200px] mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-xl">
             <div className={`flex flex-col gap-gutter-xs max-w-xl ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"} transition-all duration-600 ease-out`}>
               <h2 id="workflow-heading" className="font-headline text-headline-lg text-light-on-surface">
                 From upload to cited insight in seconds
@@ -336,8 +336,8 @@ export default function Landing() {
         </section>
 
         {/* Audience / Use Cases Section */}
-        <section id="audience" ref={audienceRef} aria-labelledby="audience-heading" className="border-t border-light-outline-variant/50 bg-light-surface-container-lowest py-gutter-xl lg:py-20">
-          <div className="max-w-[1200px] mx-auto px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-lg">
+        <section id="audience" ref={audienceRef} aria-labelledby="audience-heading" className="border-t border-light-outline-variant/50 bg-light-surface-container-lowest py-gutter-lg sm:py-gutter-xl lg:py-20">
+          <div className="max-w-[1200px] mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin flex flex-col gap-gutter-lg">
             <h2 id="audience-heading" className={`font-headline text-headline-lg text-light-on-surface ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"} transition-all duration-600 ease-out`}>
               Designed for anyone working with large documents
             </h2>
@@ -362,8 +362,8 @@ export default function Landing() {
       </main>
 
       {/* Footer */}
-      <footer className={`border-t border-light-outline-variant/60 bg-light-surface py-gutter-xl mt-auto ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"} transition-all duration-500 ease-out`}>
-        <div className="max-w-[1200px] mx-auto px-gutter-lg lg:px-page-margin flex flex-col sm:flex-row items-center justify-between gap-gutter-md">
+      <footer className={`border-t border-light-outline-variant/60 bg-light-surface py-gutter-lg sm:py-gutter-xl mt-auto ${mounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"} transition-all duration-500 ease-out`}>
+        <div className="max-w-[1200px] mx-auto px-gutter-md sm:px-gutter-lg lg:px-page-margin flex flex-col sm:flex-row items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
             <span className="font-headline text-title-md text-light-on-surface">
               IntelliDocs

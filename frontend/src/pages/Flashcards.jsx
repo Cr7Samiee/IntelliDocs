@@ -657,7 +657,7 @@ export default function Flashcards() {
 
   return (
     <AppLayout title="Flashcards">
-      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-lg lg:p-page-margin">
+      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-md sm:p-gutter-lg lg:p-page-margin">
         {header}
 
         {view === "study" ? (

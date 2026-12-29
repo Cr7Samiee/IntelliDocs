@@ -224,7 +224,7 @@ export default function Signup() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-light-surface p-gutter-lg">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-light-surface p-gutter-md sm:p-gutter-lg">
       <main className="flex w-full max-w-[420px] flex-col gap-gutter-lg">
 
         {/* Brand */}
@@ -237,7 +237,7 @@ export default function Signup() {
         </div>
 
         {/* Signup Card */}
-        <section className="flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-xl shadow-sm">
+        <section className="flex flex-col gap-gutter-lg rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-lg shadow-sm sm:p-gutter-xl">
 
           <header className="flex flex-col gap-gutter-xs text-center">
             <h1 className="font-headline text-headline-md text-light-on-surface">

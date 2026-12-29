@@ -351,7 +351,7 @@ export default function Dashboard() {
         onCancel={cancelUpload}
       />
 
-      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-xl overflow-y-auto p-gutter-lg lg:p-page-margin">
+      <main className="scrollbar-subtle mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-gutter-lg overflow-y-auto p-gutter-md sm:p-gutter-lg lg:gap-gutter-xl lg:p-page-margin">
         <section
           aria-labelledby="welcome-heading"
           className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between"
@@ -573,7 +573,7 @@ export default function Dashboard() {
             aria-labelledby="recent-docs-heading"
             className="flex flex-col gap-gutter-md lg:col-span-8"
           >
-            <div className="flex items-center justify-between gap-gutter-md">
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm sm:gap-gutter-md">
               <h2
                 id="recent-docs-heading"
                 className="font-headline text-headline-sm text-light-on-surface"
@@ -667,7 +667,7 @@ export default function Dashboard() {
                 ref={menuContainerRef}
                 className="w-full overflow-x-auto rounded-md border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-sm"
               >
-                <table className="w-full border-collapse text-left">
+                <table className="w-full min-w-[720px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-light-outline-variant/60 bg-light-surface-container-low/60">
                       <th scope="col" className="px-gutter-md py-gutter-sm text-light-on-surface-variant">
