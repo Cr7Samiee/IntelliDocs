@@ -51,9 +51,20 @@ app.include_router(quizzes_router)
 # CORS CONFIGURATION
 # ==============================
 
-ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-]
+def _get_allowed_origins() -> list[str]:
+    """Allow frontend origins configured via Render/Vercel environment."""
+    configured = os.getenv("CORS_ORIGINS") or os.getenv(
+        "CLERK_AUTHORIZED_PARTIES", ""
+    )
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in configured.split(",")
+        if origin.strip()
+    ]
+    return origins or ["http://localhost:5173"]
+
+
+ALLOWED_ORIGINS = _get_allowed_origins()
 
 app.add_middleware(
     CORSMiddleware,

@@ -17,7 +17,7 @@ CLERK_ISSUER = os.getenv("CLERK_ISSUER")
 CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL")
 
 AUTHORIZED_PARTIES = [
-    party.strip()
+    party.strip().rstrip("/")
     for party in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",")
     if party.strip()
 ]
