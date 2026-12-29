@@ -308,13 +308,29 @@ def _extract_json(response):
 # TEXT NORMALIZATION
 # ============================================================
 
-def _normalize_text(text):
+_TYPOGRAPHIC_REPLACEMENTS = str.maketrans({
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+    "\u00a0": " ",
+    "\u2022": " ",
+    "\u25e6": " ",
+    "\u25aa": " ",
+    "\u25cf": " ",
+    "\u2023": " ",
+    "\uf0b7": " ",
+})
 
-    normalized = re.sub(
-        r"\s+",
-        " ",
-        text,
-    ).strip().casefold()
+
+def _normalize_text(text):
+    cleaned = text.translate(_TYPOGRAPHIC_REPLACEMENTS)
+    # Join words split by hyphenated line breaks in PDF extraction.
+    cleaned = re.sub(r"-\s*\n\s*", "", cleaned)
+    normalized = re.sub(r"\s+", " ", cleaned).strip().casefold()
 
     # PDF extraction often leaves spaces before punctuation
     # (for example "process id ."); models naturally remove them.
@@ -361,7 +377,29 @@ def _evidence_is_grounded(evidence, source_content):
 # FLASHCARD VALIDATION WITH DIAGNOSTICS
 # ============================================================
 
-def _validate_cards(payload, chunks, requested_count):
+def _resolve_grounded_chunk_index(evidence, source_index, valid_chunks):
+    """Return the chunk index that grounds evidence, checking other selected chunks if needed."""
+    source_content = valid_chunks.get(source_index)
+    if source_content and _evidence_is_grounded(evidence, source_content):
+        return source_index
+
+    for candidate_index, candidate_content in valid_chunks.items():
+        if candidate_index != source_index and _evidence_is_grounded(
+            evidence,
+            candidate_content,
+        ):
+            return candidate_index
+
+    return None
+
+
+def _collect_valid_cards(
+    payload,
+    chunks,
+    requested_count,
+    seen_questions=None,
+    start_position=0,
+):
 
     if not isinstance(payload, dict):
         raise ValueError(
@@ -381,7 +419,8 @@ def _validate_cards(payload, chunks, requested_count):
     }
 
     validated = []
-    seen_questions = set()
+    if seen_questions is None:
+        seen_questions = set()
 
     print("\n========== FLASHCARD VALIDATION DEBUG ==========")
     print(f"Cards returned by model: {len(raw_cards)}")
@@ -441,30 +480,25 @@ def _validate_cards(payload, chunks, requested_count):
 
                 if reason is None:
 
-                    source_content = valid_chunks.get(
-                        source_index
+                    resolved_index = _resolve_grounded_chunk_index(
+                        evidence,
+                        source_index,
+                        valid_chunks,
                     )
 
-                    if not source_content:
-
-                        reason = (
-                            f"Source index not found: chunk "
-                            f"{source_index} does not exist in "
-                            "selected chunks."
-                        )
-
-                    # Evidence must exist in the source.
-                    elif not _evidence_is_grounded(
-                        evidence,
-                        source_content,
-                    ):
-
-                        reason = (
-                            f"Evidence mismatch: evidence is not "
-                            f"an exact quotation from source "
-                            f"chunk {source_index}."
-                        )
-
+                    if resolved_index is None:
+                        if source_index not in valid_chunks:
+                            reason = (
+                                f"Source index not found: chunk "
+                                f"{source_index} does not exist in "
+                                "selected chunks."
+                            )
+                        else:
+                            reason = (
+                                f"Evidence mismatch: evidence is not "
+                                f"an exact quotation from source "
+                                f"chunk {source_index}."
+                            )
                     else:
 
                         normalized_front = _normalize_text(
@@ -489,8 +523,8 @@ def _validate_cards(payload, chunks, requested_count):
                                 "back": back.strip(),
                                 "explanation": explanation.strip(),
                                 "evidence": evidence.strip(),
-                                "source_chunk_index": source_index,
-                                "position": len(validated),
+                                "source_chunk_index": resolved_index,
+                                "position": start_position + len(validated),
                             })
 
         # Diagnostic output (no document content is logged).
@@ -516,6 +550,17 @@ def _validate_cards(payload, chunks, requested_count):
     print(f"Rejected: {len(raw_cards) - len(validated)}")
     print("========================================\n")
 
+    return validated
+
+
+def _validate_cards(payload, chunks, requested_count):
+
+    validated = _collect_valid_cards(
+        payload,
+        chunks,
+        requested_count,
+    )
+
     if len(validated) < requested_count:
 
         raise ValueError(
@@ -524,6 +569,49 @@ def _validate_cards(payload, chunks, requested_count):
         )
 
     return validated
+
+
+def _build_flashcard_prompt(context, ask_count, excluded_questions=None):
+    exclusion_block = ""
+    if excluded_questions:
+        listed = "\n".join(f"- {question}" for question in excluded_questions)
+        exclusion_block = (
+            "\n- Do NOT repeat or rephrase any of these already-generated "
+            f"questions:\n{listed}"
+        )
+
+    return f"""
+Create educational flashcards from ONLY the supplied source document.
+
+Rules:
+- Use only the supplied source content. Do not introduce outside knowledge or invent facts.
+- Base each flashcard on one source chunk; do not combine unrelated chunks.
+- front: one clear, educational question.
+- back: a direct answer supported by the source.
+- explanation: one or two short sentences explaining the answer using only the source.
+- evidence: copy one short exact quotation from that source chunk verbatim. Prefer one contiguous sentence; do not join separate bullet points. Do not edit, summarize, or omit words. It must appear unchanged in that chunk.
+- source_chunk_index: copy the integer N from the matching [SOURCE CHUNK N] label. Never use a list position or invent an index.
+- Avoid duplicate or vague questions.{exclusion_block}
+- Return exactly {ask_count} {"flashcard" if ask_count == 1 else "flashcards"}.
+
+Return ONLY valid JSON (no markdown or commentary) in this exact shape:
+
+{{
+    "cards": [
+        {{
+            "front": "Question",
+            "back": "Answer",
+            "explanation": "Short explanation based only on the source.",
+            "evidence": "Exact quotation from the source.",
+            "source_chunk_index": 0
+        }}
+    ]
+}}
+
+DOCUMENT CONTENT:
+
+{context}
+"""
 
 
 # ============================================================
@@ -588,40 +676,9 @@ def generate_flashcards(
 
     llm = _get_flashcard_llm(validated_model_id)
 
-    prompt = f"""
-Create educational flashcards from ONLY the supplied source document.
-
-Rules:
-- Use only the supplied source content. Do not introduce outside knowledge or invent facts.
-- Base each flashcard on one source chunk; do not combine unrelated chunks.
-- front: one clear, educational question.
-- back: a direct answer supported by the source.
-- explanation: one or two short sentences explaining the answer using only the source.
-- evidence: copy one short exact quotation from that source chunk verbatim. Prefer one contiguous sentence; do not join separate bullet points. Do not edit, summarize, or omit words. It must appear unchanged in that chunk.
-- source_chunk_index: copy the integer N from the matching [SOURCE CHUNK N] label. Never use a list position or invent an index.
-- Avoid duplicate or vague questions.
-- Return exactly {count} {"flashcard" if count == 1 else "flashcards"}.
-
-Return ONLY valid JSON (no markdown or commentary) in this exact shape:
-
-{{
-    "cards": [
-        {{
-            "front": "Question",
-            "back": "Answer",
-            "explanation": "Short explanation based only on the source.",
-            "evidence": "Exact quotation from the source.",
-            "source_chunk_index": 0
-        }}
-    ]
-}}
-
-DOCUMENT CONTENT:
-
-{context}
-"""
-
     last_error = None
+    collected_cards = []
+    seen_questions = set()
 
     for attempt in range(MAX_RETRIES):
 
@@ -629,6 +686,20 @@ DOCUMENT CONTENT:
             raise FlashcardGenerationCancelled(
                 "Flashcard generation was cancelled."
             )
+
+        remaining = count - len(collected_cards)
+        # Request a small buffer when generating multiple cards (or on retry)
+        # so one rejected card does not invalidate the whole batch.
+        extra = 2 if (count > 1 or attempt > 0) else 0
+        ask_count = min(MAX_CARDS, remaining + extra)
+
+        prompt = _build_flashcard_prompt(
+            context=context,
+            ask_count=ask_count,
+            excluded_questions=[
+                card["front"] for card in collected_cards
+            ],
+        )
 
         try:
 
@@ -647,23 +718,42 @@ DOCUMENT CONTENT:
                 str(raw_response)
             )
 
-            cards = _validate_cards(
+            new_cards = _collect_valid_cards(
                 payload,
                 selected_chunks,
-                count,
+                remaining,
+                seen_questions=seen_questions,
+                start_position=len(collected_cards),
             )
 
+            collected_cards.extend(new_cards)
+
+            if len(collected_cards) >= count:
+                final_cards = collected_cards[:count]
+                print(
+                    "[FLASHCARD] Generation completed successfully."
+                )
+                return {
+                    "cards": final_cards,
+                    "model": validated_model_id,
+                    "total_chunks": len(prepared_chunks),
+                    "selected_chunks": len(selected_chunks),
+                    "total_cards": len(final_cards),
+                }
+
+            last_error = ValueError(
+                f"Only {len(collected_cards)} valid flashcards were "
+                f"generated; {count} were requested."
+            )
             print(
-                "[FLASHCARD] Generation completed successfully."
+                f"[FLASHCARD] Attempt {attempt + 1} incomplete: "
+                f"{last_error}"
             )
 
-            return {
-                "cards": cards,
-                "model": validated_model_id,
-                "total_chunks": len(prepared_chunks),
-                "selected_chunks": len(selected_chunks),
-                "total_cards": len(cards),
-            }
+            if attempt < MAX_RETRIES - 1:
+                print(
+                    "[FLASHCARD] Retrying generation for remaining cards..."
+                )
 
         except FlashcardGenerationCancelled:
             raise
@@ -687,6 +777,19 @@ DOCUMENT CONTENT:
                 )
 
                 continue
+
+    if collected_cards:
+        print(
+            f"[FLASHCARD] Returning {len(collected_cards)} valid "
+            f"flashcards (requested {count})."
+        )
+        return {
+            "cards": collected_cards,
+            "model": validated_model_id,
+            "total_chunks": len(prepared_chunks),
+            "selected_chunks": len(selected_chunks),
+            "total_cards": len(collected_cards),
+        }
 
     raise ModelGenerationError(
         "Unable to generate valid source-grounded flashcards. "

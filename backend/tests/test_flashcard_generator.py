@@ -206,3 +206,176 @@ def test_generation_accepts_evidence_with_normalized_punctuation(monkeypatch):
 
     assert result["total_cards"] == 1
     assert result["cards"][0]["source_chunk_index"] == 3
+
+
+def test_evidence_grounding_handles_bullets_curly_quotes_and_line_breaks():
+    source = (
+        "• K-Means clustering’s goal is to partition obser-\n"
+        "vations into K distinct clusters."
+    )
+    evidence = (
+        "K-Means clustering's goal is to partition observations "
+        "into K distinct clusters."
+    )
+
+    assert flashcard_generator._evidence_is_grounded(evidence, source)
+
+
+def test_generation_resolves_mismatched_source_chunk_index(monkeypatch):
+    chunks = [
+        {"chunk_index": 26, "content": "Unrelated chunk text."},
+        {
+            "chunk_index": 27,
+            "content": "Unsupervised learning discovers hidden patterns.",
+        },
+    ]
+    payload = {
+        "cards": [
+            {
+                "front": "What does unsupervised learning do?",
+                "back": "It discovers hidden patterns.",
+                "explanation": "The source states it finds hidden patterns.",
+                "evidence": "Unsupervised learning discovers hidden patterns.",
+                "source_chunk_index": 26,
+            }
+        ]
+    }
+    monkeypatch.setattr(
+        flashcard_generator,
+        "_get_flashcard_llm",
+        lambda model_id: FakeLLM(json.dumps(payload)),
+    )
+
+    result = generate_flashcards(
+        chunks=chunks,
+        count=1,
+        model_id="llama3.1:8b",
+    )
+
+    assert result["total_cards"] == 1
+    assert result["cards"][0]["source_chunk_index"] == 27
+
+
+def test_generation_accumulates_cards_across_retries(monkeypatch):
+    chunks = [
+        {
+            "chunk_index": 1,
+            "content": (
+                "K-Means partitions data into K clusters. "
+                "Each cluster has a centroid."
+            ),
+        },
+        {
+            "chunk_index": 2,
+            "content": (
+                "Within-cluster variation measures how much "
+                "observations differ."
+            ),
+        },
+    ]
+    responses = [
+        json.dumps(
+            {
+                "cards": [
+                    {
+                        "front": "What does K-Means do?",
+                        "back": "It partitions data into K clusters.",
+                        "explanation": "K-Means groups data.",
+                        "evidence": "K-Means partitions data into K clusters.",
+                        "source_chunk_index": 1,
+                    },
+                    {
+                        "front": "Bad card",
+                        "back": "Bad",
+                        "explanation": "Bad",
+                        "evidence": "Not in source at all.",
+                        "source_chunk_index": 2,
+                    },
+                ]
+            }
+        ),
+        json.dumps(
+            {
+                "cards": [
+                    {
+                        "front": "What does within-cluster variation measure?",
+                        "back": "How much observations differ.",
+                        "explanation": "It measures cluster spread.",
+                        "evidence": (
+                            "Within-cluster variation measures how much "
+                            "observations differ."
+                        ),
+                        "source_chunk_index": 2,
+                    }
+                ]
+            }
+        ),
+    ]
+
+    class SequencedLLM:
+        def __init__(self):
+            self.prompts = []
+
+        def invoke(self, prompt):
+            self.prompts.append(prompt)
+            content = responses.pop(0)
+            return type("Response", (), {"content": content})()
+
+    seq_llm = SequencedLLM()
+    monkeypatch.setattr(
+        flashcard_generator,
+        "_get_flashcard_llm",
+        lambda model_id: seq_llm,
+    )
+
+    result = generate_flashcards(
+        chunks=chunks,
+        count=2,
+        model_id="llama3.1:8b",
+    )
+
+    assert result["total_cards"] == 2
+    assert [card["position"] for card in result["cards"]] == [0, 1]
+    assert "What does K-Means do?" in seq_llm.prompts[1]
+
+
+def test_generation_returns_partial_valid_cards_if_still_short(monkeypatch):
+    chunks = [
+        {
+            "chunk_index": 1,
+            "content": "K-Means partitions data into K clusters.",
+        }
+    ]
+    payload = {
+        "cards": [
+            {
+                "front": "What does K-Means do?",
+                "back": "It partitions data into K clusters.",
+                "explanation": "K-Means groups data.",
+                "evidence": "K-Means partitions data into K clusters.",
+                "source_chunk_index": 1,
+            },
+            {
+                "front": "Invalid card",
+                "back": "Invalid",
+                "explanation": "Invalid",
+                "evidence": "Completely fabricated sentence.",
+                "source_chunk_index": 1,
+            },
+        ]
+    }
+    monkeypatch.setattr(
+        flashcard_generator,
+        "_get_flashcard_llm",
+        lambda model_id: FakeLLM(json.dumps(payload)),
+    )
+    monkeypatch.setattr(flashcard_generator, "MAX_RETRIES", 1)
+
+    result = generate_flashcards(
+        chunks=chunks,
+        count=2,
+        model_id="llama3.1:8b",
+    )
+
+    assert result["total_cards"] == 1
+    assert result["cards"][0]["front"] == "What does K-Means do?"

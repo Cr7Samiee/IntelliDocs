@@ -27,6 +27,9 @@ const ALLOWED_MODELS = [
 
 const ALLOWED_MODEL_IDS = ALLOWED_MODELS.map((model) => model.id);
 
+const RECOMMENDED_CARD_COUNT = 5;
+const CARD_COUNT_PRESETS = [5, 10, 15];
+
 const REVIEW_OPTIONS = [
   {
     value: "again",
@@ -140,7 +143,9 @@ export default function Flashcards() {
       ? userDefaultAiModel
       : DEFAULT_AI_MODEL_ID,
   );
-  const [cardCount, setCardCount] = useState("10");
+  const [cardCount, setCardCount] = useState(
+    String(RECOMMENDED_CARD_COUNT),
+  );
 
   const [decks, setDecks] = useState([]);
   const [decksLoading, setDecksLoading] = useState(true);
@@ -243,7 +248,7 @@ export default function Flashcards() {
     setDeletingDeckId(null);
     setDeckDeleteError(null);
     setSelectedDocId("");
-    setCardCount(10);
+    setCardCount(String(RECOMMENDED_CARD_COUNT));
     setSelectedModel(DEFAULT_AI_MODEL_ID);
 
     if (clerkUserId) {
@@ -1138,7 +1143,7 @@ export default function Flashcards() {
                     </Select>
                   </div>
 
-                  <div className="flex flex-col gap-gutter-xs">
+                  <div className="flex flex-col gap-gutter-sm">
                     <div className="flex items-center justify-between">
                       <label
                         htmlFor="flashcard-count-input"
@@ -1149,6 +1154,34 @@ export default function Flashcards() {
                       <span className="font-body text-body-xs text-light-on-surface-variant">
                         1–30
                       </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {CARD_COUNT_PRESETS.map((preset) => {
+                        const isSelected = Number(cardCount) === preset;
+                        const isRecommended =
+                          preset === RECOMMENDED_CARD_COUNT;
+
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCardCount(String(preset))}
+                            disabled={isGenerating}
+                            className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isSelected
+                                ? "border-light-primary bg-light-primary/10 text-light-primary"
+                                : "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:border-light-primary/50 hover:text-light-on-surface"
+                            }`}
+                          >
+                            <span className="font-label text-label-md font-semibold leading-tight">
+                              {preset}
+                            </span>
+                            <span className="mt-0.5 font-body text-[11px] leading-tight opacity-85">
+                              {isRecommended ? "Recommended" : "Cards"}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                     <input
                       id="flashcard-count-input"
@@ -1161,7 +1194,7 @@ export default function Flashcards() {
                       onBlur={() => {
                         const parsed = Number.parseInt(cardCount, 10);
                         if (Number.isNaN(parsed)) {
-                          setCardCount("10");
+                          setCardCount(String(RECOMMENDED_CARD_COUNT));
                         } else {
                           setCardCount(
                             String(Math.min(30, Math.max(1, parsed))),
